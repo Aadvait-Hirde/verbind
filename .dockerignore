@@ -1,0 +1,8 @@
+.git
+.next
+node_modules
+.env*
+models
+.verbind
+*.tsbuildinfo
+.DS_Store

@@ -1,0 +1,172 @@
+"use client";
+
+import { Braces, FileText, Globe, Plus, UploadCloud, X } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { applyMappings } from "@/lib/verbind/mapping";
+import { uploadReference } from "./api";
+import { envelopeSchema, plainText, type Deployment, type Format, type Mapping, type StudioDraft } from "./model";
+import { useWorkspace } from "./state";
+import { Code, CopyButton, Status } from "./ui";
+
+const options = ["Hosted Agent", "REST Gateway"] as const;
+
+export function Studio({ initial, onSaved }: { initial?: Deployment; onSaved?: (item: Deployment) => void }) {
+  const [kind, setKind] = useState<Deployment["kind"]>(initial?.kind ?? "Hosted Agent");
+  return <>
+    <div className="page-heading"><h1>{initial ? "Edit Configuration" : "Endpoint Studio"}</h1></div>
+    {!initial && <div className="tabs">{options.map((item) => <button key={item} aria-pressed={kind === item} onClick={() => setKind(item)}>{item}</button>)}</div>}
+    <StudioForm key={kind} initial={initial} kind={kind} onSaved={onSaved} />
+  </>;
+}
+
+function StudioForm({ initial, kind, onSaved }: { initial?: Deployment; kind: Deployment["kind"]; onSaved?: (item: Deployment) => void }) {
+  const { command, workspace } = useWorkspace();
+  const hosted = kind === "Hosted Agent";
+  const [draft, setDraft] = useState<StudioDraft>(initial ? {
+    ...initial, provider: initial.provider === "Qwen2.5" ? "Qwen2.5" : "SmolLM2",
+    method: initial.method as StudioDraft["method"],
+  } : { name: "", kind, formats: hosted ? ["text", "structured"] : ["structured"], provider: hosted ? "SmolLM2" : undefined, method: hosted ? undefined : "POST", mappings: [] });
+  const [saved, setSaved] = useState<Deployment | undefined>(initial);
+  const [dirty, setDirty] = useState(!initial);
+  const [schema, setSchema] = useState(initial?.outputSchema ? JSON.stringify(initial.outputSchema, null, 2) : "");
+  const [referenceNames, setReferenceNames] = useState<Record<string, string>>({});
+  const [sample, setSample] = useState("");
+  const [sampleResponse, setSampleResponse] = useState("");
+  const [result, setResult] = useState<unknown>();
+  const [token, setToken] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const mappings = draft.mappings ?? [];
+
+  function edit(patch: Partial<StudioDraft>) {
+    setDraft((current) => ({ ...current, ...patch }));
+    setDirty(true);
+    setStatus("");
+    setError("");
+  }
+
+  async function readFile(file?: File) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const uploaded = await uploadReference(file);
+      setReferenceNames((current) => ({ ...current, [uploaded.id]: uploaded.name }));
+      setDraft((current) => ({ ...current, referenceIds: [...(current.referenceIds ?? []), uploaded.id] }));
+      setDirty(true);
+      setStatus("");
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "The reference could not be uploaded."); }
+    finally { setBusy(false); }
+  }
+
+  async function save() {
+    if (!dirty && saved) return saved;
+    if (!draft.formats.length) throw new Error("Choose at least one supported format.");
+    let outputSchema: StudioDraft["outputSchema"];
+    if (hosted && schema.trim()) {
+      try { outputSchema = JSON.parse(schema); } catch { throw new Error("The output schema is not valid JSON."); }
+      if (!outputSchema || typeof outputSchema !== "object" || Array.isArray(outputSchema)) throw new Error("The output schema must be a JSON object.");
+    }
+    const response = await command({
+      type: "studio.save", config: { ...draft, id: saved?.id, revision: saved?.revision, ...(hosted ? { outputSchema } : {}) },
+    }, { quiet: true });
+    if (!response.deployment) throw new Error("The runtime did not return a draft revision.");
+    setSaved(response.deployment);
+    setDirty(false);
+    setStatus(`Saved revision ${response.deployment.revision}.`);
+    onSaved?.(response.deployment);
+    return response.deployment;
+  }
+
+  function readEnvelope() {
+    if (!sample.trim()) throw new Error(hosted ? "Enter a message for the live test." : "Enter a JSON test request.");
+    if (hosted && !sample.trim().startsWith("{")) return plainText(sample.trim());
+    let json: unknown;
+    try { json = JSON.parse(sample); } catch { throw new Error("The test request is not valid JSON."); }
+    const envelope = envelopeSchema.safeParse(json);
+    return envelope.success ? envelope.data : { Format: "structured" as const, Subformat: "json", Content: json };
+  }
+
+  async function action(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const operation = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ?? "save";
+    setBusy(true);
+    setError("");
+    try {
+      const project = await save();
+      if (!project.revision) throw new Error("Save the draft before testing.");
+      if (operation === "test") {
+        const response = await command({ type: "studio.test", id: project.id, revision: project.revision, envelope: readEnvelope() }, { quiet: true });
+        setResult(response.references?.length ? { envelope: response.output, references: response.references } : response.output);
+        setSaved({ ...project, tested: true });
+        setStatus("Live test passed. This revision is ready to publish.");
+      }
+      if (operation === "publish") {
+        const response = await command({ type: "studio.publish", id: project.id, revision: project.revision }, { quiet: true });
+        setToken(response.token ?? "");
+        setStatus("Published. Open Deployments to manage this endpoint.");
+      }
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "The Studio operation failed."); }
+    finally { setBusy(false); }
+  }
+
+  function mappingPreview() {
+    setError("");
+    try {
+      const input = readEnvelope();
+      const request = applyMappings({ content: input.Content, envelope: input }, mappings.filter(({ direction }) => direction === "Request"));
+      const response = sampleResponse.trim() ? applyMappings(JSON.parse(sampleResponse), mappings.filter(({ direction }) => direction === "Response")) : undefined;
+      setResult({ request, ...(response === undefined ? {} : { response }) });
+      setStatus("Mapping preview using the supplied test data.");
+    } catch (problem) { setError(problem instanceof Error ? problem.message : "The mapping preview failed."); }
+  }
+
+  const availableFormats: Format[] = hosted ? ["text", "structured"] : ["text", "structured", "binary", "location", "generic"];
+  return <div className="content-split studio-grid">
+    <form className="panel stack-form studio-form" onSubmit={action}>
+      <h2>{hosted ? "Agent Configuration" : "Gateway Configuration"}</h2>
+      <div className="form-columns">
+        <label className="field-label">{hosted ? "Agent Name" : "Gateway name"}<input required maxLength={120} value={draft.name} onChange={(event) => edit({ name: event.target.value })} /></label>
+        {hosted ? <label className="field-label">Model<select value={draft.provider} onChange={(event) => edit({ provider: event.target.value as StudioDraft["provider"] })}><option>SmolLM2</option><option>Qwen2.5</option></select></label>
+          : <label className="field-label">HTTP method<select value={draft.method} onChange={(event) => edit({ method: event.target.value as StudioDraft["method"] })}><option>POST</option><option>GET</option><option>PUT</option><option>PATCH</option></select></label>}
+      </div>
+      {hosted ? <>
+        <label className="field-label">System Instructions<textarea required rows={4} value={draft.instructions ?? ""} onChange={(event) => edit({ instructions: event.target.value })} /></label>
+        <label className="field-label">Reference Data<input type="file" accept="text/plain,application/pdf" disabled={busy || workspace.guest} onChange={(event) => {
+          void readFile(event.target.files?.[0]);
+          event.target.value = "";
+        }} /></label>
+        <ul className="line-list">{draft.referenceIds?.map((id) => <li key={id}><span><FileText size={14} /> {referenceNames[id] ?? `Reference ${id.slice(0, 8)}`}</span><button type="button" className="button button-small" onClick={() => edit({ referenceIds: draft.referenceIds?.filter((item) => item !== id) })}>Remove</button></li>)}</ul>
+        <label className="field-label">Output JSON Schema (optional)<textarea rows={3} value={schema} onChange={(event) => { setSchema(event.target.value); setDirty(true); }} /></label>
+      </> : <>
+        <label className="field-label">Target Webhook URL<input type="url" required value={draft.target ?? ""} onChange={(event) => edit({ target: event.target.value })} /></label>
+        <fieldset className="mapping-editor"><legend>Map payload fields</legend>
+          {mappings.map((mapping, index) => <div key={index} className="mapping-row">
+            <select aria-label={`Mapping ${index + 1} direction`} value={mapping.direction} onChange={(event) => edit({ mappings: mappings.map((entry, position) => position === index ? { ...entry, direction: event.target.value as Mapping["direction"] } : entry) })}><option>Request</option><option>Response</option></select>
+            <input required aria-label={`Mapping ${index + 1} source path`} value={mapping.source} onChange={(event) => edit({ mappings: mappings.map((entry, position) => position === index ? { ...entry, source: event.target.value } : entry) })} />
+            <input required aria-label={`Mapping ${index + 1} destination path`} value={mapping.destination} onChange={(event) => edit({ mappings: mappings.map((entry, position) => position === index ? { ...entry, destination: event.target.value } : entry) })} />
+            <button className="icon-button" type="button" aria-label={`Remove mapping ${index + 1}`} onClick={() => edit({ mappings: mappings.filter((_, position) => position !== index) })}><X /></button>
+          </div>)}
+          <button className="button button-small" type="button" onClick={() => edit({ mappings: [...mappings, { direction: "Request", source: "$.content.", destination: "$." }] })}><Plus /> Add Mapping</button>
+        </fieldset>
+      </>}
+      <fieldset className="format-field"><legend>Supported Formats</legend><div className="tag-list">{availableFormats.map((format) => <label key={format}><input type="checkbox" checked={draft.formats.includes(format)} onChange={() => edit({ formats: draft.formats.includes(format) ? draft.formats.filter((item) => item !== format) : [...draft.formats, format] })} /><span>{format}</span></label>)}</div></fieldset>
+      <label className="field-label">{hosted ? "Test message or NLIP envelope" : "Test request (JSON)"}<textarea rows={3} value={sample} onChange={(event) => setSample(event.target.value)} /></label>
+      {!hosted && <label className="field-label">Sample webhook response (optional)<textarea rows={3} value={sampleResponse} onChange={(event) => setSampleResponse(event.target.value)} /></label>}
+      {result !== undefined && <section><h3 className="detail-heading">Test Result</h3><Code value={result} /></section>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {status && <p className="success-text" role="status">{status}</p>}
+      {token && <section className="info-block"><strong>Endpoint token · shown once</strong><Code value={token} /><CopyButton value={token} label="Copy token" /></section>}
+      <div className="dialog-actions">
+        {!hosted && <button className="button" type="button" onClick={mappingPreview}><Braces /> Preview Mapping</button>}
+        <button className="button" value="save" disabled={busy || workspace.guest}>Save Draft</button>
+        <button className="button" value="test" disabled={busy || workspace.guest}>{busy ? "Running…" : "Run Live Test"}</button>
+        <button className="button button-primary" value="publish" disabled={busy || dirty || !saved?.tested || workspace.guest}><UploadCloud /> Publish</button>
+      </div>
+    </form>
+    <aside className="panel aside-note studio-preview"><h2><Globe size={22} />{draft.name || kind}</h2>
+      <p>{hosted ? "Publish a model-backed NLIP endpoint with reference data and structured output." : "Translate NLIP requests and responses at a configured webhook."}</p>
+      <Status>{dirty ? "Draft" : saved?.tested ? "Tested" : "Saved"}</Status>
+    </aside>
+  </div>;
+}

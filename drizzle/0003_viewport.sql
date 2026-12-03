@@ -1,0 +1,1 @@
+ALTER TABLE "work_sessions" ADD COLUMN "viewport" jsonb;

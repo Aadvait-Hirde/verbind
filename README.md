@@ -1,38 +1,73 @@
 # Verbind
 
-## Local development
+Verbind is a spatial client for the Natural Language Interaction Protocol. Connect agents, inspect multimodal results, approve transfers, and publish NLIP endpoints from Studio.
 
-Open an SSH tunnel to the Supabase host and leave it running while developing.
+## Run locally
 
-```sh
-ssh -N -i ~/.ssh/jetstream2 -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:15432:127.0.0.1:5433 \
-  -L 127.0.0.1:8000:127.0.0.1:8000 \
-  exouser@149.165.152.164
-```
+The reproducible stack uses Podman Compose, PostgreSQL, SeaweedFS, Mailpit, and the bundled travel agents. Use a fresh checkout or keep your existing environment file and configure a separate local database before migrating.
 
-Set these values in `.env`. Generate a Better Auth secret with `openssl rand -base64 32`.
+~~~sh
+sh scripts/init-local.sh
+podman compose up --build
+~~~
 
-```dotenv
-DATABASE_URL=postgresql://verbind:YOUR_DATABASE_PASSWORD@127.0.0.1:15432/verbind
-BETTER_AUTH_SECRET=YOUR_BETTER_AUTH_SECRET
-BETTER_AUTH_URL=http://localhost:3000
-```
+Open [Verbind](http://localhost:3000) and choose **Explore the demo**. The [Mailpit inbox](http://localhost:8025) receives local sign-in links. The demo uses synthetic records and real network exchanges. The claims service generates the decision PDF on demand.
 
-```sh
+The init service applies Drizzle migrations and creates the artifact bucket. The web and runtime processes start after initialization. For a separate Compose project, pass the configuration file to Compose with --env-file and set VERBIND_ENV_FILE to its absolute path.
+
+### Hosted Agent and AMQP profiles
+
+Download and verify the pinned model weights.
+
+~~~sh
+sh scripts/get-models.sh --qwen
+~~~
+
+Set VERBIND_MODEL_URL=http://model:8080 and VERBIND_QWEN_URL=http://qwen:8080 in the local environment, then start the model profiles.
+
+~~~sh
+podman compose --profile model --profile qwen up --build
+VERBIND_SMOKE_MODEL=1 VERBIND_SMOKE_QWEN=1 pnpm smoke
+~~~
+
+For AMQP 1.0, configure VERBIND_AMQP_BROKER=amqp://verbind:verbind-amqp-dev@rabbitmq:5672 and VERBIND_AMQP_ADDRESSES=/queue/verbind.transit. Set VERBIND_DEMO_TRANSIT_BINDING=amqp to run the onboarding demo over AMQP. Start the amqp profile and run VERBIND_SMOKE_AMQP=1 pnpm smoke.
+
+### Existing infrastructure
+
+Configure the variables from [.env.example](.env.example) for your environment. Use host-accessible database, SMTP, storage, and runtime URLs for host development.
+
+~~~sh
 pnpm install
 pnpm db:migrate
+pnpm storage:init
 pnpm dev
-```
+~~~
 
-After editing `db/schema.ts`, run `pnpm db:generate` to create a migration and
-`pnpm db:migrate` to apply it. Better Auth serves email and password authentication
-under `/api/auth`.
+~~~sh
+pnpm run runtime
+~~~
 
-## Supabase on the instance
+Next.js loads .env. Export the same variables before running the runtime outside Compose. VERBIND_ARTIFACT_DIR is available for a single-host development stack with a shared local filesystem.
 
-The Docker Compose project lives at `~/verbind-supabase` on the instance.
-Use `docker compose ps` there to check service health. The tunnel also makes
-Supabase Studio available at `http://localhost:8000`. Studio credentials live
-in the server's `~/verbind-supabase/.env`, and the Verbind database password
-lives in `~/verbind-supabase/verbind-db-password`.
+The existing Supabase instance can still supply Postgres through your SSH tunnel. Review migrations against an isolated database before applying them to a shared instance. The schema preserves the existing Better Auth tables and adds workspace tables alongside them.
+
+## Publish an endpoint
+
+In **Endpoint Studio**, create a Hosted Agent with instructions and optional text or PDF references. For a REST Gateway, configure the webhook and field mappings. Use **Preview Mapping** for provided sample data and **Run Live Test** for an actual call. Publishing requires a tested revision.
+
+Publication shows an endpoint token once. **Deployments** shows the URL and revision history and supports pause, resume, rollback, token rotation, and revocation. An independent client can call the endpoint with the scoped token.
+
+~~~sh
+curl --request POST "$VERBIND_ENDPOINT_URL" \
+  --header "Authorization: Bearer $VERBIND_ENDPOINT_TOKEN" \
+  --header "Content-Type: application/json" \
+  --data '{"Format":"text","Subformat":"English","Content":"Summarize the traveler options."}'
+~~~
+
+## Verification
+
+- **pnpm lint**, **pnpm test**, and **pnpm build** check source, protocol helpers, and the production web build.
+- **pnpm smoke** checks the live demo, workspace isolation, consent, packets, PDF access, and Studio publishing. Use a disposable stack because it creates synthetic users and workspaces.
+- **pnpm bench** compares direct NLIP latency with the queued workspace path across 20 sessions.
+- **node scripts/browser-smoke.mjs** exercises the demo and captures desktop and mobile evidence under .verbind/evidence. **node scripts/canvas-benchmark.mjs** measures drag frames with 100 stored nodes. Both use an isolated Chromium instance with a fresh profile and local debugging port 9335. Set VERBIND_BENCH_CDP if you use a different port.
+- See the [architecture](docs/architecture.md), [evaluation protocol](docs/evaluation.md), and [dependency notices](docs/third-party.md).

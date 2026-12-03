@@ -1,0 +1,111 @@
+name: verbind
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17.9-alpine
+    environment:
+      POSTGRES_USER: verbind
+      POSTGRES_DB: verbind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-verbind-dev}
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U verbind -d verbind"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+  seaweed:
+    image: docker.io/chrislusf/seaweedfs:4.05
+    command: ["server", "-dir=/data", "-ip=seaweed", "-s3"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-verbind-local}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-verbind-local-s3-secret}
+    volumes:
+      - object-data:/data
+
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:${VERBIND_MAILPIT_PORT:-8025}:8025"
+
+  travel:
+    image: docker.io/library/python:3.13.5-alpine
+    environment:
+      VERBIND_FIXTURE_HOST: 0.0.0.0
+    command: ["python", "/fixtures/travel.py"]
+    volumes:
+      - ./fixtures:/fixtures:ro
+    ports:
+      - "127.0.0.1:${VERBIND_TRAVEL_PORT:-8091}:8091"
+
+  init:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: ${VERBIND_IMAGE:-localhost/verbind:local}
+    pull_policy: never
+    env_file: ${VERBIND_ENV_FILE:-.env}
+    command: ["sh", "-c", "pnpm db:migrate && pnpm storage:init"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweed:
+        condition: service_started
+
+  runtime:
+    image: ${VERBIND_IMAGE:-localhost/verbind:local}
+    pull_policy: never
+    env_file: ${VERBIND_ENV_FILE:-.env}
+    command: ["pnpm", "run", "runtime"]
+    ports:
+      - "127.0.0.1:${VERBIND_RUNTIME_EXTERNAL_PORT:-8090}:8090"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      travel:
+        condition: service_started
+
+  web:
+    image: ${VERBIND_IMAGE:-localhost/verbind:local}
+    pull_policy: never
+    env_file: ${VERBIND_ENV_FILE:-.env}
+    environment:
+      HOSTNAME: 0.0.0.0
+    ports:
+      - "127.0.0.1:${VERBIND_WEB_PORT:-3000}:3000"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      runtime:
+        condition: service_started
+      mailpit:
+        condition: service_started
+
+  rabbitmq:
+    profiles: ["amqp"]
+    image: docker.io/library/rabbitmq:4.1.8
+    environment:
+      RABBITMQ_DEFAULT_USER: verbind
+      RABBITMQ_DEFAULT_PASS: ${VERBIND_AMQP_PASSWORD:-verbind-amqp-dev}
+    volumes:
+      - broker-data:/var/lib/rabbitmq
+
+  model:
+    profiles: ["model"]
+    image: ${VERBIND_LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp@sha256:df64ba4823d816624f4e14e6e79da6d1f876925905a7a4fb72a1ec868d5b5959}
+    command: ["-m", "/models/smollm2-1.7b-instruct-q4_k_m.gguf", "--alias", "SmolLM2", "--host", "0.0.0.0", "--port", "8080", "-c", "8192"]
+    volumes:
+      - ${VERBIND_MODEL_DIR:-./models}:/models:ro
+
+  qwen:
+    profiles: ["qwen"]
+    image: ${VERBIND_LLAMA_IMAGE:-ghcr.io/ggml-org/llama.cpp@sha256:df64ba4823d816624f4e14e6e79da6d1f876925905a7a4fb72a1ec868d5b5959}
+    command: ["-m", "/models/qwen2.5-1.5b-instruct-q4_k_m.gguf", "--alias", "Qwen2.5", "--host", "0.0.0.0", "--port", "8080", "-c", "8192"]
+    volumes:
+      - ${VERBIND_MODEL_DIR:-./models}:/models:ro
+
+volumes:
+  pg-data:
+  object-data:
+  broker-data:
