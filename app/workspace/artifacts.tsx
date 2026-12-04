@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowUpRight, Download, FileText, MapPin } from "lucide-react";
+import { ArrowUpRight, Braces, Download, FileText, Image as ImageIcon, KeyRound, MapPin, AlignLeft, Box } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Button } from "../design-system/primitives";
 import { type DisplayPart, type Result } from "./model";
-import { Code, CopyButton, Modal } from "./ui";
+import { Code, CopyButton, Modal, toTitleCase } from "./ui";
 
 export async function fileMessage(file: Blob, mime: string, label: string) {
   if (file.size > 3_500_000) throw new Error("Choose a file under 3.5 MB.");
@@ -18,6 +19,17 @@ export async function fileMessage(file: Blob, mime: string, label: string) {
 
 const artifactUrl = (id: string) => `/api/v1/artifacts/${id}`;
 
+function PartIcon({ format }: { format: string }) {
+  switch (format) {
+    case "structured": return <Braces size={14} strokeWidth={1.7} aria-hidden="true" />;
+    case "binary": return <ImageIcon size={14} strokeWidth={1.7} aria-hidden="true" />;
+    case "location": return <MapPin size={14} strokeWidth={1.7} aria-hidden="true" />;
+    case "token": return <KeyRound size={14} strokeWidth={1.7} aria-hidden="true" />;
+    case "text": return <AlignLeft size={14} strokeWidth={1.7} aria-hidden="true" />;
+    default: return <Box size={14} strokeWidth={1.7} aria-hidden="true" />;
+  }
+}
+
 function PdfPreview({ url, name, size }: { url: string; name: string; size: number }) {
   const [preview, setPreview] = useState<string>();
   useEffect(() => {
@@ -29,16 +41,19 @@ function PdfPreview({ url, name, size }: { url: string; name: string; size: numb
     }).catch(() => { if (!controller.signal.aborted) setPreview("The preview is unavailable. You can open the PDF directly."); });
     return () => controller.abort();
   }, [url]);
-  return <article className="document-attachment" aria-label={name}>
-    <header className="document-meta"><span className="document-icon"><FileText size={19} aria-hidden="true" /></span>
-      <div><h3>{name}</h3><span>PDF · {Math.max(1, Math.ceil(size / 1024))} KB</span></div>
-    </header>
-    <p className="document-excerpt" aria-busy={preview === undefined}>{preview ?? "Preparing preview…"}</p>
-    <footer className="document-actions">
-      <a href={url} className="button button-small" target="_blank" rel="noopener noreferrer">Open PDF <ArrowUpRight aria-hidden="true" /></a>
-      <a href={`${url}?download`} className="button button-small button-quiet" aria-label={`Download ${name}`}><Download aria-hidden="true" /> Download</a>
-    </footer>
-  </article>;
+  return (
+    <article className="document-attachment" aria-label={name}>
+      <header className="document-meta">
+        <span className="document-icon"><FileText size={19} aria-hidden="true" /></span>
+        <div><h3>{name}</h3><span>PDF · {Math.max(1, Math.ceil(size / 1024))} KB</span></div>
+      </header>
+      <p className="document-excerpt" aria-busy={preview === undefined}>{preview ?? "Preparing preview…"}</p>
+      <footer className="document-actions">
+        <a href={url} className="button button-small" target="_blank" rel="noopener noreferrer">Open PDF <ArrowUpRight aria-hidden="true" /></a>
+        <a href={`${url}?download`} className="button button-small button-quiet" aria-label={`Download ${name}`}><Download aria-hidden="true" /> Download</a>
+      </footer>
+    </article>
+  );
 }
 
 export function RenderPart({ part }: { part: DisplayPart }) {
@@ -46,16 +61,29 @@ export function RenderPart({ part }: { part: DisplayPart }) {
     const { id, mime, name, size } = part.artifact;
     const url = artifactUrl(id);
     if (mime === "application/pdf") return <PdfPreview key={id} url={url} name={name} size={size} />;
-    return <div className="artifact-preview">
-      {mime.startsWith("image/") && <picture><img className="artifact-image" src={url} alt={name} /></picture>}
-      {mime.startsWith("audio/") && <audio controls src={url} aria-label={name} />}
-      <div className="attachment-row"><span><FileText size={16} aria-hidden="true" /> {name} · {Math.ceil(size / 1024)} KB</span><a className="button button-small" href={`${url}?download`}><Download aria-hidden="true" /> Download</a></div>
-    </div>;
+    return (
+      <div className="artifact-preview">
+        {mime.startsWith("image/") && <picture><img className="artifact-image" src={url} alt={name} /></picture>}
+        {mime.startsWith("audio/") && <audio controls src={url} aria-label={name} />}
+        <div className="attachment-row">
+          <span><FileText size={16} aria-hidden="true" /> {name} · {Math.ceil(size / 1024)} KB</span>
+          <a className="button button-small" href={`${url}?download`}><Download aria-hidden="true" /> Download</a>
+        </div>
+      </div>
+    );
   }
   if (part.Format === "token") return <p className="value-block">[redacted token]</p>;
-  if (part.Format === "location") return <div className="info-block"><MapPin size={16} /><Code value={part.Content} /></div>;
-  if (part.Format === "text" && typeof part.Content === "string") return <p className="value-block result-text">{part.Content}</p>;
-  return <Code value={part.Content} />;
+  if (part.Format === "location") {
+    return (
+      <div className="location-part-wrap">
+        <Code value={part.Content} label={`NLIP · LOCATION (${part.Subformat.toUpperCase()})`} copy />
+      </div>
+    );
+  }
+  if (part.Format === "text" && typeof part.Content === "string") {
+    return <div className="value-block result-text">{part.Content}</div>;
+  }
+  return <Code value={part.Content} label={`NLIP · ${part.Format.toUpperCase()} (${part.Subformat.toUpperCase()})`} copy />;
 }
 
 export function ResultViewer({ result, close, route }: { result: Result; close: () => void; route: (position: number) => void }) {
@@ -64,14 +92,58 @@ export function ResultViewer({ result, close, route }: { result: Result; close: 
   const part = result.parts[active];
   const [first, ...remaining] = result.parts;
   const rawValue = { ...first, ...(result.type ? { MessageType: result.type } : {}), ...(remaining.length ? { Submessages: remaining } : {}) };
-  return <Modal title={first?.Label ?? "Agent result"} onClose={close} className="artifact-dialog">
-    <div className="tabs inline-tabs"><button aria-pressed={!raw} onClick={() => setRaw(false)}>Rendered</button><button aria-pressed={raw} onClick={() => setRaw(true)}>Raw NLIP</button></div>
-    {raw ? <><Code value={rawValue} /><CopyButton value={JSON.stringify(rawValue, null, 2)} /></> : <div className="artifact-grid">
-      <RenderPart part={part} />
-      <aside className="artifact-list"><h3>Message parts</h3>{result.parts.map((item, index) =>
-        <button type="button" key={index} aria-pressed={index === active} onClick={() => setActive(index)}>{item.Label ?? `${item.Format} / ${item.Subformat}`}</button>,
-      )}</aside>
-    </div>}
-    <div className="dialog-actions"><button className="button button-primary" disabled={part.Format === "token"} onClick={() => route(active)}>Route to Agent</button></div>
-  </Modal>;
+  const title = toTitleCase(first?.Label ?? "Agent Result");
+
+  return (
+    <Modal title={title} onClose={close} className="artifact-dialog">
+      <div className="tabs inline-tabs">
+        <button type="button" aria-pressed={!raw} onClick={() => setRaw(false)}>Rendered</button>
+        <button type="button" aria-pressed={raw} onClick={() => setRaw(true)}>Raw NLIP</button>
+      </div>
+
+      {raw ? (
+        <div className="stack-form">
+          <Code value={rawValue} label="ECMA-430 · RAW ENVELOPE" copy />
+          <div className="dialog-actions split-actions">
+            <CopyButton value={JSON.stringify(rawValue, null, 2)} label="Copy JSON" />
+            <Button kind="primary" disabled={part.Format === "token"} onClick={() => route(active)}>Route To Agent</Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="artifact-grid">
+            <div className="artifact-main-pane">
+              <RenderPart part={part} />
+            </div>
+            <aside className="artifact-list" aria-label="Message parts">
+              <div className="artifact-list-head">
+                <h3>Message Parts</h3>
+                <span className="mono">{result.parts.length}</span>
+              </div>
+              <div className="artifact-list-items">
+                {result.parts.map((item, index) => (
+                  <button
+                    type="button"
+                    key={index}
+                    className="artifact-part-item"
+                    aria-pressed={index === active}
+                    onClick={() => setActive(index)}
+                  >
+                    <span className="artifact-part-icon"><PartIcon format={item.Format} /></span>
+                    <span className="artifact-part-copy">
+                      <strong>{toTitleCase(item.Label ?? `${item.Format} Payload`)}</strong>
+                      <small className="mono">{item.Format} / {item.Subformat}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+          </div>
+          <div className="dialog-actions">
+            <Button kind="primary" disabled={part.Format === "token"} onClick={() => route(active)}>Route To Agent</Button>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
 }

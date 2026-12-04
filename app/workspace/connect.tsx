@@ -3,6 +3,7 @@
 import { FileJson, Globe } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { Select } from "../design-system/primitives";
 import { formatSchema, type Format } from "./model";
 import { useWorkspace } from "./state";
 import { Modal } from "./ui";
@@ -59,7 +60,19 @@ export function ConnectDialog() {
     <div className="tabs inline-tabs" aria-label="Endpoint input"><button aria-pressed={method === "url"} onClick={() => setMethod("url")}>Endpoint URL</button><button aria-pressed={method === "manifest"} onClick={() => setMethod("manifest")}>Manifest</button></div>
     <form className="stack-form" onSubmit={connect}>
       {method === "url" ? <>
-        <label className="field-label">Transport binding<select value={transport} onChange={(event) => setTransport(event.target.value)}><option value="auto">Auto-detect from URL</option><option value="amqp">AMQP 1.0 · self-hosted</option></select></label>
+        <div className="field-label">
+          <span>Transport Binding</span>
+          <Select
+            ariaLabel="Transport binding"
+            value={transport}
+            fullWidth
+            options={[
+              { value: "auto", label: "Auto-Detect From URL" },
+              { value: "amqp", label: "AMQP 1.0 · Self-Hosted" },
+            ]}
+            onChange={setTransport}
+          />
+        </div>
         <label className="field-label">{transport === "amqp" ? "AMQP address" : "Endpoint URL"}<span className="field-icon"><Globe size={16} /><input value={url} required onChange={(event) => setUrl(event.target.value)} placeholder={transport === "amqp" ? "verbind.transit" : "https://agent.example/nlip"} /></span></label>
       </> : <label className="field-label"><span className="inline-label"><FileJson size={16} /> Agent manifest</span><input type="file" accept=".json,application/json" required onChange={(event) => setFile(event.target.files?.[0])} /></label>}
       {method === "url" && !amqp && webSocket && <label><input type="checkbox" checked={textFrames} onChange={(event) => setTextFrames(event.target.checked)} /> Use JSON text frames</label>}

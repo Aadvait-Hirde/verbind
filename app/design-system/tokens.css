@@ -8,8 +8,8 @@
   --ink: #18181b;
   --muted: #666670;
   --subtle: #8e8e98;
-  --rule: #e5e5ea;
-  --rule-strong: #c8c8d2;
+  --rule: rgba(24, 24, 30, 0.075);
+  --rule-strong: rgba(24, 24, 30, 0.14);
   --selected: #ededf1;
   --accent: #24232a;
   --focus: #24232a;
@@ -34,21 +34,22 @@
   /* Concentric border radii: outer = inner + padding */
   --radius-badge: 5px;
   --radius-control: 7px;
-  --radius-menu: calc(var(--radius-control) + 5px);
-  --radius-panel: calc(var(--radius-control) + 7px);
-  --radius-dialog: calc(var(--radius-control) + 9px);
+  --radius-menu: calc(var(--radius-control) + 4px);
+  --radius-panel: calc(var(--radius-control) + 5px);
+  --radius-dialog: calc(var(--radius-control) + 8px);
   --radius-pill: 999px;
 
   --size-control-small: 30px;
   --size-control: 36px;
   --size-control-large: 40px;
 
-  /* Layered shadows (perimeter hairline + contact + ambient) */
-  --shadow-control: 0 1px 1px rgba(24, 24, 27, .03), 0 1px 2px rgba(24, 24, 27, .04);
-  --shadow-card: 0 0 0 1px rgba(24, 24, 27, .07), 0 1px 2px rgba(24, 24, 27, .04), 0 4px 12px -2px rgba(24, 24, 27, .06);
-  --shadow-card-hover: 0 0 0 1px rgba(24, 24, 27, .12), 0 4px 8px -2px rgba(24, 24, 27, .06), 0 12px 24px -6px rgba(24, 24, 27, .10);
-  --shadow-menu: 0 0 0 1px rgba(24, 24, 27, .08), 0 4px 10px -2px rgba(24, 24, 27, .07), 0 12px 28px -6px rgba(24, 24, 27, .12);
-  --shadow-dialog: 0 0 0 1px rgba(24, 24, 27, .08), 0 10px 24px -4px rgba(24, 24, 27, .10), 0 24px 56px -12px rgba(24, 24, 27, .18);
+  /* Subtle layered shadows (no heavy double borders) */
+  --shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.03);
+  --shadow-control: 0 1px 2px rgba(24, 24, 27, 0.035);
+  --shadow-card: 0 1px 2px rgba(24, 24, 27, 0.035), 0 4px 12px -3px rgba(24, 24, 27, 0.055);
+  --shadow-card-hover: 0 3px 8px -2px rgba(24, 24, 27, 0.06), 0 12px 24px -6px rgba(24, 24, 27, 0.09);
+  --shadow-menu: 0 4px 12px -2px rgba(24, 24, 27, 0.07), 0 12px 28px -6px rgba(24, 24, 27, 0.11);
+  --shadow-dialog: 0 12px 28px -6px rgba(24, 24, 27, 0.10), 0 28px 60px -14px rgba(24, 24, 27, 0.16);
 
   /* Timing as a design language */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

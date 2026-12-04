@@ -3,12 +3,11 @@
 import { Download, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Button, SearchInput, StatusBadge } from "../design-system/primitives";
+import { Button, SearchInput, Select, StatusBadge } from "../design-system/primitives";
 import { useOlderRecords } from "./history";
 import { downloadFile, formatTime, type Packet } from "./model";
 import { useWorkspace } from "./state";
 import { Code, CopyButton, Empty, Modal } from "./ui";
-import { WorkbenchTabs } from "./workbench";
 
 export function WireInspector() {
   const router = useRouter();
@@ -52,7 +51,7 @@ export function WireInspector() {
   return (
     <>
       <div className="page-heading">
-        <h1>{session.name}</h1>
+        <h1>Wire Inspector</h1>
         <Button
           className="wire-export"
           aria-label="Export Trace"
@@ -62,8 +61,6 @@ export function WireInspector() {
           <Download /> <span>Export Trace</span>
         </Button>
       </div>
-
-      <WorkbenchTabs current="wire" />
 
       {runId && (
         <div className="wire-filter-banner" role="status">
@@ -75,18 +72,28 @@ export function WireInspector() {
       )}
 
       <div className="filter-bar wire-filters">
-        <select aria-label="Direction" value={direction} onChange={(event) => setDirection(event.target.value)}>
-          <option value="">Direction</option>
-          <option value="REQ">Request</option>
-          <option value="RES">Response</option>
-        </select>
-        <select aria-label="Transport" value={transport} onChange={(event) => setTransport(event.target.value)}>
-          <option value="">Transport</option>
-          <option>HTTPS</option>
-          <option>WebSocket</option>
-          <option>AMQP</option>
-        </select>
-        <SearchInput label="Filter by agent, transport, or payload" placeholder="Filter by route, transport, or JSON payload" value={query} onChange={setQuery} />
+        <Select
+          ariaLabel="Direction"
+          value={direction}
+          onChange={setDirection}
+          options={[
+            { value: "", label: "All Directions" },
+            { value: "REQ", label: "Request" },
+            { value: "RES", label: "Response" },
+          ]}
+        />
+        <Select
+          ariaLabel="Transport"
+          value={transport}
+          onChange={setTransport}
+          options={[
+            { value: "", label: "All Transports" },
+            { value: "HTTPS", label: "HTTPS" },
+            { value: "WebSocket", label: "WebSocket" },
+            { value: "AMQP", label: "AMQP" },
+          ]}
+        />
+        <SearchInput label="Filter by agent, transport, or payload" placeholder="Filter by route, transport, or JSON payload" value={query} onChange={setQuery} className="grow" />
         <button
           type="button"
           className={`capture-toggle${capturePaused ? " capture-paused" : ""}`}

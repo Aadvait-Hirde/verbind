@@ -5,7 +5,7 @@ import {
   deploymentReleases, identityProfiles, nlipMessages, packetRecords, runs, sessionEvents,
   studioProjects, studioRevisions, transferProposals, workSessions, workspaceMembers, workspaces,
 } from "../../db/workspace";
-import { emptyProfile, emptySession, formatSchema, type Agent, type Command, type CommandResult, type Transport, type Workspace, type WorkspaceSession } from "./contracts";
+import { defaultConsentPolicies, emptyProfile, emptySession, formatSchema, type Agent, type Command, type CommandResult, type ConsentPolicies, type Transport, type Workspace, type WorkspaceSession } from "./contracts";
 import { endpointUrl } from "./egress";
 import { AppError, required, runtimeFailure } from "./errors";
 import { listWorkspaces, saveCredential, type Actor, type Tx } from "./identity";
@@ -36,7 +36,7 @@ function agentView(endpoint: typeof agentEndpoints.$inferSelect, capability?: ty
 }
 
 export async function workspaceSnapshot(actor: Actor, requested?: string | null): Promise<Workspace> {
-  const [sessions, endpoints, projects, profiles, credentials, activeGrants, spaces, connCounts, runCounts] = await Promise.all([
+  const [sessions, endpoints, projects, profiles, credentials, activeGrants, spaces, connCounts, runCounts, workspaceRow] = await Promise.all([
     db.select().from(workSessions).where(eq(workSessions.workspaceId, actor.workspaceId)).orderBy(desc(workSessions.createdAt)).limit(100),
     db.select().from(agentEndpoints).where(eq(agentEndpoints.workspaceId, actor.workspaceId)).orderBy(desc(agentEndpoints.createdAt)).limit(100),
     db.select().from(studioProjects).where(and(eq(studioProjects.workspaceId, actor.workspaceId), sql`${studioProjects.slug} not like 'demo-%'`)).orderBy(desc(studioProjects.updatedAt)).limit(100),
@@ -54,6 +54,8 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
     db.select({ sessionId: runs.sessionId, count: sql<number>`count(*)::int` })
       .from(runs).innerJoin(workSessions, eq(workSessions.id, runs.sessionId))
       .where(eq(workSessions.workspaceId, actor.workspaceId)).groupBy(runs.sessionId),
+    db.select({ consentPolicies: workspaces.consentPolicies }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).limit(1)
+      .catch(() => [{ consentPolicies: defaultConsentPolicies }]),
   ]);
   const agentCountBySession = new Map(connCounts.map(({ sessionId, count }) => [sessionId, count]));
   const runCountBySession = new Map(runCounts.map(({ sessionId, count }) => [sessionId, count]));
@@ -85,8 +87,10 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
     })),
     selected ? sessionDetail(selected, capabilityByEndpoint) : Promise.resolve(undefined),
   ]);
+  const policies: ConsentPolicies = { ...defaultConsentPolicies, ...(workspaceRow[0]?.consentPolicies ?? {}) };
   return { id: actor.workspaceId, activeId: selected?.id ?? "", profile: profiles[0] ?? emptyProfile, deployments,
     guest: actor.guest, directory: directoryDetails, credentialUrls: credentials.map(({ endpointUrl }) => endpointUrl), spaces,
+    policies, modelAvailable: Boolean(process.env.VERBIND_MODEL_URL),
     sessions: sessions.map((row) => row.id === selected?.id && detail ? {
       ...detail, agentCount: detail.agents.length, runCount: runCountBySession.get(row.id) ?? detail.runs.length,
     } : {
@@ -155,6 +159,11 @@ export async function connectEndpoint(tx: Tx, sessionId: string, endpoint: typeo
 export async function executeCommand(actor: Actor, command: Command): Promise<CommandResult> {
   if (command.type === "workspace.configure") return configureWorkspace(actor, command);
   if (command.type === "workspace.delete") return deleteWorkspace(actor, command.workspaceId);
+  if (command.type === "workspace.policies") {
+    if (actor.guest) throw new AppError(403, "Sign in to update consent policies.");
+    await db.update(workspaces).set({ consentPolicies: command.policies }).where(eq(workspaces.id, actor.workspaceId));
+    return {};
+  }
   if (command.type === "demo") return startDemo(actor, command.commandId);
   if (command.type === "run.create") return { runId: await createRun(actor, command) };
   if (command.type === "transfer.propose") return { proposal: await requestProposal(actor, command) };

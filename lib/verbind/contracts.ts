@@ -59,6 +59,26 @@ export type Deployment = {
   release?: number | null; tested?: boolean; releases?: { number: number; revision: number; createdAt: string }[];
 };
 export const workspaceKinds = ["personal", "organization"] as const;
+export const consentModes = ["ask", "allow", "deny"] as const;
+export type ConsentPolicyMode = typeof consentModes[number];
+export type ConsentPolicies = {
+  transfer: ConsentPolicyMode;
+  location: ConsentPolicyMode;
+  binary: ConsentPolicyMode;
+  identity: ConsentPolicyMode;
+};
+export const defaultConsentPolicies: ConsentPolicies = {
+  transfer: "ask",
+  location: "ask",
+  binary: "ask",
+  identity: "ask",
+};
+export const consentPoliciesSchema = z.object({
+  transfer: z.enum(consentModes),
+  location: z.enum(consentModes),
+  binary: z.enum(consentModes),
+  identity: z.enum(consentModes),
+});
 export type WorkspaceSummary = {
   id: string; name: string; kind: typeof workspaceKinds[number]; description: string;
   role: "owner" | "member"; configured: boolean; logoUrl?: string;
@@ -68,6 +88,7 @@ export const workspaceLogoLimit = 1024 * 1024;
 export type Workspace = {
   id: string; activeId: string; sessions: WorkspaceSession[]; deployments: Deployment[]; profile: Profile;
   directory: Agent[]; credentialUrls: string[]; guest: boolean; spaces: WorkspaceSummary[];
+  policies: ConsentPolicies; modelAvailable?: boolean;
 };
 
 export const emptyProfile: Profile = { name: "", organization: "", email: "" };
@@ -79,6 +100,7 @@ export function emptySession(id = "", name = "New Session"): WorkspaceSession {
 }
 export const emptyWorkspace: Workspace = {
   id: "", activeId: "", sessions: [], deployments: [], profile: emptyProfile, directory: [], credentialUrls: [], guest: false, spaces: [],
+  policies: defaultConsentPolicies, modelAvailable: false,
 };
 
 export const plainText = (Content: string): Envelope => ({ Format: "text", Subformat: "English", Content });
@@ -106,6 +128,7 @@ export const commandSchema = z.discriminatedUnion("type", [
     logo: z.object({ mime: z.enum(["image/png", "image/jpeg", "image/webp"]), data: z.base64().max(Math.ceil(workspaceLogoLimit / 3) * 4) }).nullable().optional(),
   }),
   z.object({ type: z.literal("workspace.delete"), workspaceId: uuid }),
+  z.object({ type: z.literal("workspace.policies"), policies: consentPoliciesSchema }),
   z.object({ type: z.literal("session.create"), name: shortText.optional() }),
   z.object({ type: z.literal("session.rename"), sessionId: uuid, name: shortText }),
   z.object({ type: z.literal("session.end"), sessionId: uuid }),

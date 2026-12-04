@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, SearchInput, StatusBadge } from "../design-system/primitives";
+import { Button, ConfirmDialog, SearchInput, Select, StatusBadge } from "../design-system/primitives";
 import { type Deployment } from "./model";
 import { useWorkspace } from "./state";
 import { Studio } from "./studio";
@@ -201,13 +201,18 @@ export function Deployments() {
         <Link className="button" href="/workspace/studio"><Plus /> New Endpoint</Link>
       </div>
       <div className="filter-bar">
-        <SearchInput label="Search endpoints" placeholder="Search endpoints" value={query} onChange={setQuery} />
-        <select aria-label="Deployment status" value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="">Status: All</option>
-          <option>Draft</option>
-          <option>Live</option>
-          <option>Paused</option>
-        </select>
+        <SearchInput label="Search endpoints" placeholder="Search endpoints" value={query} onChange={setQuery} className="grow" />
+        <Select
+          ariaLabel="Deployment status"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "", label: "All Statuses" },
+            { value: "Draft", label: "Draft" },
+            { value: "Live", label: "Live" },
+            { value: "Paused", label: "Paused" },
+          ]}
+        />
       </div>
       {entries.length ? (
         <div className="table-wrap">

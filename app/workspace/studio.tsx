@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { applyMappings } from "@/lib/verbind/mapping";
 import { FileDrop } from "../design-system/file-drop";
-import { Button, ConfirmDialog, Field, StatusBadge } from "../design-system/primitives";
+import { Button, ConfirmDialog, Field, Select, StatusBadge } from "../design-system/primitives";
 import { uploadReference } from "./api";
 import { envelopeSchema, plainText, type Deployment, type Format, type Mapping, type StudioDraft } from "./model";
 import { useWorkspace } from "./state";
@@ -275,19 +275,31 @@ function StudioForm({
           </Field>
           {hosted ? (
             <Field label="Model">
-              <select value={draft.provider} onChange={(event) => edit({ provider: event.target.value as StudioDraft["provider"] })}>
-                <option>SmolLM2</option>
-                <option>Qwen2.5</option>
-              </select>
+              <Select
+                ariaLabel="Model"
+                value={draft.provider ?? "SmolLM2"}
+                fullWidth
+                options={[
+                  { value: "SmolLM2", label: "SmolLM2" },
+                  { value: "Qwen2.5", label: "Qwen2.5" },
+                ]}
+                onChange={(next) => edit({ provider: next as StudioDraft["provider"] })}
+              />
             </Field>
           ) : (
             <Field label="HTTP method">
-              <select value={draft.method} onChange={(event) => edit({ method: event.target.value as StudioDraft["method"] })}>
-                <option>POST</option>
-                <option>GET</option>
-                <option>PUT</option>
-                <option>PATCH</option>
-              </select>
+              <Select
+                ariaLabel="HTTP method"
+                value={draft.method ?? "POST"}
+                fullWidth
+                options={[
+                  { value: "POST", label: "POST" },
+                  { value: "GET", label: "GET" },
+                  { value: "PUT", label: "PUT" },
+                  { value: "PATCH", label: "PATCH" },
+                ]}
+                onChange={(next) => edit({ method: next as StudioDraft["method"] })}
+              />
             </Field>
           )}
         </div>
@@ -336,14 +348,17 @@ function StudioForm({
               <legend>Map payload fields</legend>
               {mappings.map((mapping, index) => (
                 <div key={index} className="mapping-row">
-                  <select
-                    aria-label={`Mapping ${index + 1} direction`}
+                  <Select
+                    ariaLabel={`Mapping ${index + 1} direction`}
+                    size="small"
+                    fullWidth
                     value={mapping.direction}
-                    onChange={(event) => edit({ mappings: mappings.map((entry, position) => (position === index ? { ...entry, direction: event.target.value as Mapping["direction"] } : entry)) })}
-                  >
-                    <option>Request</option>
-                    <option>Response</option>
-                  </select>
+                    options={[
+                      { value: "Request", label: "Request" },
+                      { value: "Response", label: "Response" },
+                    ]}
+                    onChange={(next) => edit({ mappings: mappings.map((entry, position) => (position === index ? { ...entry, direction: next as Mapping["direction"] } : entry)) })}
+                  />
                   <input
                     required
                     aria-label={`Mapping ${index + 1} source path`}
@@ -438,6 +453,11 @@ function StudioForm({
         <h2><Globe size={22} />{draft.name || kind}</h2>
         <p>{hosted ? "Publish a model-backed NLIP endpoint with reference data and structured output." : "Translate NLIP requests and responses at a configured webhook."}</p>
         <StatusBadge>{dirty ? "Draft" : saved?.tested ? "Tested" : "Saved"}</StatusBadge>
+        {hosted && workspace.modelAvailable === false && (
+          <p className="field-hint" style={{ marginTop: 12 }}>
+            Local model runtime (`VERBIND_MODEL_URL`) is not connected. Drafts can be saved; connect an OpenAI-compatible inference server to run live hosted tests.
+          </p>
+        )}
       </aside>
 
       {confirmDelete && saved && (

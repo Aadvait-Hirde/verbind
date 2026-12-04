@@ -5,15 +5,15 @@
 @import "./workspace/workspace.css";
 
 html { scroll-behavior: smooth; }
-body { min-height: 100dvh; margin: 0; background: var(--workbench); color: var(--ink); font-family: var(--sans); font-size: 14px; font-weight: var(--weight-body); }
-button, input, textarea, select { font: inherit; }
+body { min-height: 100dvh; margin: 0; background: var(--workbench); color: var(--ink); font-family: var(--sans); font-size: 14px; font-weight: var(--weight-body); letter-spacing: -0.011em; }
+button, input, textarea, select { font: inherit; letter-spacing: inherit; }
 strong, b { font-weight: var(--weight-emphasis); }
 button, select { cursor: pointer; }
-button:disabled { cursor: default; opacity: .58; }
+button:disabled { cursor: default; opacity: .55; }
 a { color: inherit; }
 svg { flex-shrink: 0; }
 ::selection { background: #e2d5ff; color: #231a39; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
 
@@ -22,10 +22,40 @@ svg { flex-shrink: 0; }
 .grain { position: relative; isolation: isolate; }
 .grain::before { position: absolute; z-index: -1; inset: 0; background: url("/marketing/optical-grain.png") repeat; pointer-events: none; content: ""; border-radius: inherit; }
 .public-menu { position: relative; display: none; z-index: 5; }
-.public-menu nav, .menu-popover { position: absolute; top: calc(100% + 6px); right: 0; display: grid; min-width: 174px; padding: 5px; border: 1px solid var(--rule); border-radius: var(--radius-menu); background: var(--panel); color: var(--ink); box-shadow: var(--shadow-menu); z-index: 5; }
-.public-menu nav a, .menu-popover a, .menu-popover button { text-align: left; padding: 9px 12px; border-radius: 5px; text-decoration: none; white-space: nowrap; }
+.public-menu nav, .menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 204px;
+  padding: 5px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-menu);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow-menu);
+  z-index: 30;
+  animation: popover-in var(--dur-dropdown) var(--ease-out);
+}
+.public-menu nav a, .menu-popover a, .menu-popover button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: calc(var(--radius-menu) - 4px);
+  font-size: 13px;
+  letter-spacing: -0.012em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
 .public-menu nav a:hover, .menu-popover a:hover, .menu-popover button:hover { background: var(--selected); }
-.menu-popover [aria-current="true"] { font-weight: var(--weight-emphasis); color: var(--accent); }
+.menu-popover [aria-current="true"] { font-weight: var(--weight-emphasis); color: var(--ink); }
+.menu-sep { height: 1px; background: var(--rule); margin: 4px 6px; }
 .public-menu-dark .icon-button { color: white; }
 .public-menu-dark .icon-button:hover { background: #ffffff17; }
 

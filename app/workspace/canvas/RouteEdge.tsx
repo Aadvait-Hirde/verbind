@@ -29,7 +29,6 @@ export const RouteEdge = memo(function RouteEdge({
   });
 
   const status = data?.status;
-  const pending = data?.pendingProposal;
   const delivered = status === "delivered";
   const sending = status === "sending";
   const showControls = selected || hovered;
@@ -55,18 +54,6 @@ export const RouteEdge = memo(function RouteEdge({
           onMouseLeave={() => setHovered(false)}
         >
           <span className="route-edge-format mono">{data?.format}</span>
-          {pending && (
-            <button
-              type="button"
-              className="route-edge-review"
-              onClick={(event) => {
-                event.stopPropagation();
-                data?.onReviewProposal(pending);
-              }}
-            >
-              Review
-            </button>
-          )}
           {showControls && data && (
             <button
               type="button"

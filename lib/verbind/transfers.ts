@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../../db";
-import { agentEndpoints, canvasEdges, capabilitySnapshots, consentDecisions, consentGrants, messageParts, nlipMessages, runs, transferProposals, transfers } from "../../db/workspace";
-import { type Command, type Envelope, type Proposal } from "./contracts";
+import { agentEndpoints, canvasEdges, capabilitySnapshots, consentDecisions, consentGrants, messageParts, nlipMessages, runs, transferProposals, transfers, workspaces } from "../../db/workspace";
+import { defaultConsentPolicies, type Command, type Envelope, type Proposal } from "./contracts";
 import { AppError, required } from "./errors";
 import { digest, type Actor, type Tx } from "./identity";
 import { enqueue, queue } from "./queue";
@@ -72,7 +72,7 @@ export async function prepareProposal(tx: Tx, options: {
     sessionId, edgeId, sourceMessageId: messageId, sourceId, destinationId, payload, digest: hash, scope, destinationUrl: destination.url,
   }).onConflictDoNothing().returning();
   if (saved) {
-    await addEvent(tx, sessionId, { type: "transfer.suggested", title: "Transfer available", detail: destination.name, status: "Pending" });
+    if (edgeId) await addEvent(tx, sessionId, { type: "transfer.suggested", title: "Transfer available", detail: destination.name, status: "Pending" });
     return proposalView(saved, Boolean(await matchingGrant(tx, saved)));
   }
   const [existing] = await tx.select().from(transferProposals).where(and(
@@ -83,6 +83,10 @@ export async function prepareProposal(tx: Tx, options: {
 }
 
 export async function requestProposal(actor: Actor, command: Extract<Command, { type: "transfer.propose" }>) {
+  const [wsRow] = await db.select({ consentPolicies: workspaces.consentPolicies }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).limit(1)
+    .catch(() => [{ consentPolicies: defaultConsentPolicies }]);
+  const policies = { ...defaultConsentPolicies, ...(wsRow?.consentPolicies ?? {}) };
+  if (policies.transfer === "deny") throw new AppError(403, "Cross-agent transfers are blocked by your workspace consent rules.");
   return db.transaction(async (tx) => {
     await lockSession(tx, actor, command.sessionId);
     return prepareProposal(tx, command);
@@ -90,6 +94,12 @@ export async function requestProposal(actor: Actor, command: Extract<Command, { 
 }
 
 export async function decideTransfer(actor: Actor, command: Extract<Command, { type: "transfer.decide" }>) {
+  if (command.decision !== "deny") {
+    const [wsRow] = await db.select({ consentPolicies: workspaces.consentPolicies }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).limit(1)
+      .catch(() => [{ consentPolicies: defaultConsentPolicies }]);
+    const policies = { ...defaultConsentPolicies, ...(wsRow?.consentPolicies ?? {}) };
+    if (policies.transfer === "deny") throw new AppError(403, "Cross-agent transfers are blocked by your workspace consent rules.");
+  }
   const boss = command.decision === "deny" ? null : await queue();
   return db.transaction(async (tx) => {
     const session = await lockSession(tx, actor, command.sessionId);

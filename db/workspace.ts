@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, customType, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
-import type { Deployment, Envelope, Format, Mapping } from "../lib/verbind/contracts";
+import type { ConsentPolicies, Deployment, Envelope, Format, Mapping } from "../lib/verbind/contracts";
 
 const id = () => uuid("id").defaultRandom().primaryKey();
 const created = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
@@ -9,6 +9,7 @@ export const workspaces = pgTable("workspaces", {
   id: id(), name: text("name").notNull().default("Workspace"), guestDigest: text("guest_digest").unique(),
   kind: text("kind").$type<"personal" | "organization">().notNull().default("personal"),
   description: text("description").notNull().default(""), configuredAt: timestamp("configured_at", { withTimezone: true }),
+  consentPolicies: jsonb("consent_policies").$type<ConsentPolicies>().notNull().default({ transfer: "ask", location: "ask", binary: "ask", identity: "ask" }),
   expiresAt: timestamp("expires_at", { withTimezone: true }), createdAt: created(),
 });
 

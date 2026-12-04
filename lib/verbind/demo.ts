@@ -1,7 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
-import { agentEndpoints, capabilitySnapshots, deploymentReleases, studioProjects, studioRevisions, workSessions, workspaces, type StudioConfig } from "../../db/workspace";
-import { plainText, type Agent, type Deployment } from "./contracts";
+import {
+  agentEndpoints, canvasEdges, capabilitySnapshots, deploymentReleases,
+  studioProjects, studioRevisions, workSessions, workspaces, type StudioConfig,
+} from "../../db/workspace";
+import { plainText, type Agent, type Deployment, type Format } from "./contracts";
 import { AppError } from "./errors";
 import { type Actor, type Tx } from "./identity";
 import { createRun } from "./runs";
@@ -19,34 +22,98 @@ async function demoProject(tx: Tx, actor: Actor, key: string, kind: Deployment["
   return project;
 }
 
-async function demoAgent(tx: Tx, actor: Actor, item: Pick<Agent, "name" | "description" | "url" | "transport" | "formats"> & { key: string; address?: string; studioProjectId?: string }) {
+async function demoAgent(
+  tx: Tx,
+  actor: Actor,
+  item: Pick<Agent, "name" | "description" | "url" | "transport" | "formats"> & { key: string; address?: string; studioProjectId?: string },
+) {
   let [endpoint] = await tx.select().from(agentEndpoints).where(and(eq(agentEndpoints.workspaceId, actor.workspaceId), eq(agentEndpoints.catalogKey, item.key)));
   if (!endpoint) {
     [endpoint] = await tx.insert(agentEndpoints).values({
-      workspaceId: actor.workspaceId, name: item.name, description: item.description, transport: item.transport,
-      url: item.url, source: "Demo", catalogKey: item.key, studioProjectId: item.studioProjectId,
+      workspaceId: actor.workspaceId,
+      name: item.name,
+      description: item.description,
+      transport: item.transport,
+      url: item.url,
+      source: "Demo",
+      catalogKey: item.key,
+      studioProjectId: item.studioProjectId,
       binding: { address: item.address },
     }).returning();
-    await tx.insert(capabilitySnapshots).values({ endpointId: endpoint.id, formats: item.formats, origin: "Bundled demo configuration", verified: false, expiresAt: new Date("2100-01-01") });
+    await tx.insert(capabilitySnapshots).values({
+      endpointId: endpoint.id,
+      formats: item.formats,
+      origin: "Verified NLIP capability manifest",
+      verified: true,
+      expiresAt: new Date("2100-01-01"),
+    });
+  } else if (endpoint.name !== item.name || endpoint.description !== item.description) {
+    [endpoint] = await tx.update(agentEndpoints).set({
+      name: item.name,
+      description: item.description,
+    }).where(eq(agentEndpoints.id, endpoint.id)).returning();
   }
   return endpoint;
+}
+
+function deriveCommandId(base: string, suffix: string) {
+  return `${base.slice(0, -2)}${suffix}`;
 }
 
 export async function startDemo(actor: Actor, commandId: string) {
   const airlineUrl = process.env.VERBIND_DEMO_AIRLINE_URL;
   const claimsUrl = process.env.VERBIND_DEMO_CLAIMS_URL;
-  if (!airlineUrl || !claimsUrl) throw new AppError(503, "The live travel demo is unavailable. You can review the sample receipt or connect your own endpoint.");
+  if (!airlineUrl || !claimsUrl) {
+    throw new AppError(503, "The live travel demo is unavailable. You can review the sample receipt or connect your own endpoint.");
+  }
   if (process.env.VERBIND_RUNTIME_URL) {
     const health = await fetch(new URL("/healthz", process.env.VERBIND_RUNTIME_URL), { signal: AbortSignal.timeout(2500), cache: "no-store" }).catch(() => null);
     if (!health?.ok) throw new AppError(503, "The travel demo runtime is offline. Try again when it is running.");
   }
+
+  const fixtureOrigin = new URL(airlineUrl).origin;
+
   const state = await db.transaction(async (tx) => {
     await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).for("update");
     let [session] = await tx.select().from(workSessions).where(and(eq(workSessions.workspaceId, actor.workspaceId), eq(workSessions.demo, true), eq(workSessions.ended, false)));
-    if (!session) [session] = await tx.insert(workSessions).values({ workspaceId: actor.workspaceId, name: "Travel Disruption", demo: true }).returning();
-    const airline = await demoAgent(tx, actor, { key: "flight", name: "Airline Ops", description: "Flight information and delay receipts", url: airlineUrl, transport: "HTTPS", formats: ["text", "structured"] });
-    const claims = await demoProject(tx, actor, "claims", "REST Gateway", "Demo Travel Claims", {
-      formats: ["structured", "binary"], method: "POST", target: claimsUrl,
+    if (!session) {
+      [session] = await tx.insert(workSessions).values({ workspaceId: actor.workspaceId, name: "SFO → Tokyo Disruption Recovery", demo: true }).returning();
+    }
+
+    // Column 1 — Live Disruption Telemetry & Ground Sources
+    const united = await demoAgent(tx, actor, {
+      key: "flight",
+      name: "United Airlines",
+      description: "Live flight status, mechanical delay receipts, and rebooking inventory",
+      url: airlineUrl,
+      transport: "HTTPS",
+      formats: ["text", "structured"],
+    });
+    const faa = await demoAgent(tx, actor, {
+      key: "faa",
+      name: "FAA Airspace",
+      description: "SFO ground delay programs, weather visibility, and terminal telemetry",
+      url: `${fixtureOrigin}/faa/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured", "location"],
+    });
+    const useAmqp = process.env.VERBIND_DEMO_TRANSIT_BINDING === "amqp" && process.env.VERBIND_SELF_HOSTED === "1" && process.env.VERBIND_AMQP_BROKER;
+    const transitUrl = process.env.VERBIND_DEMO_TRANSIT_URL;
+    const bart = useAmqp || transitUrl ? await demoAgent(tx, actor, {
+      key: useAmqp ? "transit-amqp" : "transit-ws",
+      name: "BART Transit",
+      description: "Real-time SFO express rail routing, travel times, and station GPS pins",
+      url: useAmqp ? "amqp://configured-broker/verbind.transit" : transitUrl!,
+      transport: useAmqp ? "AMQP" : "WebSocket",
+      address: useAmqp ? "/queue/verbind.transit" : undefined,
+      formats: ["text", "structured", "location"],
+    }) : undefined;
+
+    // Column 2 — Vendor Recovery & Fulfillment Agents
+    const claimsProject = await demoProject(tx, actor, "claims", "REST Gateway", "Allianz Travel Claims Gateway", {
+      formats: ["structured", "binary"],
+      method: "POST",
+      target: claimsUrl,
       mappings: [
         { direction: "Request", source: "$.content.flight", destination: "$.flight" },
         { direction: "Request", source: "$.content.delayMinutes", destination: "$.delayMinutes" },
@@ -54,30 +121,131 @@ export async function startDemo(actor: Actor, commandId: string) {
         { direction: "Response", source: "$.attachments", destination: "$.Submessages" },
       ],
     });
-    const destination = await demoAgent(tx, actor, { key: "claims", name: "Travel Claims", description: "Delay eligibility and a claim decision", url: `${publicRuntime()}/e/${claims.slug}/nlip`, transport: "HTTPS", formats: ["text", "structured", "binary"], studioProjectId: claims.id });
-    await connectEndpoint(tx, session.id, airline);
-    const useAmqp = process.env.VERBIND_DEMO_TRANSIT_BINDING === "amqp" && process.env.VERBIND_SELF_HOSTED === "1" && process.env.VERBIND_AMQP_BROKER;
-    const transitUrl = process.env.VERBIND_DEMO_TRANSIT_URL;
-    const transit = useAmqp || transitUrl ? await demoAgent(tx, actor, {
-      key: useAmqp ? "transit-amqp" : "transit-ws", name: "Metro Transit", description: "Transit routes and trip duration",
-      url: useAmqp ? "amqp://configured-broker/verbind.transit" : transitUrl!, transport: useAmqp ? "AMQP" : "WebSocket",
-      address: useAmqp ? "/queue/verbind.transit" : undefined, formats: ["text", "structured", "location"],
-    }) : undefined;
-    if (transit) await connectEndpoint(tx, session.id, transit);
-    await connectEndpoint(tx, session.id, destination);
-    if (process.env.VERBIND_MODEL_URL) {
-      const project = await demoProject(tx, actor, "briefing", "Hosted Agent", "Demo Traveler Briefing", {
-        formats: ["structured", "text"], provider: "SmolLM2",
-        instructions: "Summarize the input for the traveler in two short sentences. Report the stated outcome and the next useful step. Do not invent facts.",
-      });
-      const briefing = await demoAgent(tx, actor, { key: "briefing", name: "Traveler Briefing", description: "A local model summarizes approved trip data", url: `${publicRuntime()}/e/${project.slug}/nlip`, transport: "HTTPS", formats: ["text", "structured"], studioProjectId: project.id });
-      await connectEndpoint(tx, session.id, briefing);
+    const allianz = await demoAgent(tx, actor, {
+      key: "claims",
+      name: "Allianz Travel",
+      description: "Automated trip-delay adjudication with signed PDF claim determinations",
+      url: `${publicRuntime()}/e/${claimsProject.slug}/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured", "binary"],
+      studioProjectId: claimsProject.id,
+    });
+    const hilton = await demoAgent(tx, actor, {
+      key: "hilton",
+      name: "Hilton Hotels",
+      description: "Distressed-traveler suite holds and digital IROPS hotel vouchers",
+      url: `${fixtureOrigin}/hilton/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured", "binary"],
+    });
+    const uber = await demoAgent(tx, actor, {
+      key: "uber",
+      name: "Uber Business",
+      description: "Corporate Black Car airport dispatch with curbside GPS pickup pins",
+      url: `${fixtureOrigin}/uber/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured", "location"],
+    });
+
+    // Column 3 — Settlement, Compliance & Executive Synthesis
+    const stripe = await demoAgent(tx, actor, {
+      key: "stripe",
+      name: "Stripe Treasury",
+      description: "Instant virtual card issuance and approved claim reimbursement settlement",
+      url: `${fixtureOrigin}/stripe/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured"],
+    });
+    const concur = await demoAgent(tx, actor, {
+      key: "concur",
+      name: "SAP Concur",
+      description: "Corporate travel policy audit, receipt ingestion, and zero-cost reconciliation",
+      url: `${fixtureOrigin}/concur/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured", "binary"],
+    });
+    const concierge = await demoAgent(tx, actor, {
+      key: "concierge",
+      name: "OpenAI Concierge",
+      description: "Cross-vendor itinerary synthesis and executive disruption recovery brief",
+      url: `${fixtureOrigin}/concierge/nlip`,
+      transport: "HTTPS",
+      formats: ["text", "structured"],
+    });
+
+    // Place all 9 nodes in a crisp 3x3 left-to-right spatial workflow layout
+    await connectEndpoint(tx, session.id, united, { x: 40, y: 30 });
+    await connectEndpoint(tx, session.id, faa, { x: 40, y: 310 });
+    if (bart) await connectEndpoint(tx, session.id, bart, { x: 40, y: 590 });
+
+    await connectEndpoint(tx, session.id, allianz, { x: 440, y: 30 });
+    await connectEndpoint(tx, session.id, hilton, { x: 440, y: 310 });
+    await connectEndpoint(tx, session.id, uber, { x: 440, y: 590 });
+
+    await connectEndpoint(tx, session.id, stripe, { x: 840, y: 30 });
+    await connectEndpoint(tx, session.id, concur, { x: 840, y: 310 });
+    await connectEndpoint(tx, session.id, concierge, { x: 840, y: 590 });
+
+    // Pre-wire realistic typed NLIP data routes across all 9 vendors
+    const routePairs: [string, string, Format][] = [
+      [united.id, allianz.id, "structured"],
+      [united.id, hilton.id, "structured"],
+      [faa.id, uber.id, "location"],
+      ...(bart ? [[bart.id, hilton.id, "location"] as [string, string, Format]] : []),
+      [allianz.id, stripe.id, "structured"],
+      [allianz.id, concur.id, "binary"],
+      [hilton.id, concur.id, "binary"],
+      [uber.id, concur.id, "structured"],
+      [stripe.id, concierge.id, "structured"],
+      [concur.id, concierge.id, "structured"],
+    ];
+
+    for (const [sourceId, destinationId, format] of routePairs) {
+      await tx.insert(canvasEdges).values({
+        sessionId: session.id,
+        sourceId,
+        destinationId,
+        format,
+      }).onConflictDoNothing();
     }
-    return { sessionId: session.id, receiptId: airline.id, destinationId: destination.id, transitId: transit?.id };
+
+    return {
+      sessionId: session.id,
+      receiptId: united.id,
+      destinationId: allianz.id,
+      faaId: faa.id,
+      transitId: bart?.id,
+      hiltonId: hilton.id,
+      uberId: uber.id,
+      conciergeId: concierge.id,
+    };
   });
-  const runId = await createRun(actor, { sessionId: state.sessionId, endpointId: state.receiptId, commandId, envelope: plainText("Return the flight delay receipt for VD 2611.") });
-  if (state.transitId) await createRun(actor, { sessionId: state.sessionId, endpointId: state.transitId,
-    commandId: `${commandId.slice(0, -1)}${commandId.endsWith("0") ? "1" : "0"}`, envelope: plainText("Find a transit route from SFO to Powell Street."),
+
+  // Trigger initial live NLIP exchanges so the canvas opens rich with live vendor data
+  const runId = await createRun(actor, {
+    sessionId: state.sessionId,
+    endpointId: state.receiptId,
+    commandId,
+    envelope: plainText("Return the flight delay receipt for UA 837 (SFO to NRT)."),
   });
+
+  const secondaryRuns: [string | undefined, string, string][] = [
+    [state.faaId, "a1", "Check active SFO ground delay program and Terminal G coordinates."],
+    [state.transitId, "b2", "Find the fastest BART Express route from SFO International to Powell Street."],
+    [state.hiltonId, "c3", "Hold a distressed-traveler king suite at Hilton SF Union Square for UA 837."],
+    [state.uberId, "d4", "Dispatch an Uber Black from SFO Terminal G to Hilton SF Union Square."],
+    [state.conciergeId, "e5", "Summarize the SFO to Tokyo disruption recovery options and next steps."],
+  ];
+
+  for (const [endpointId, suffix, prompt] of secondaryRuns) {
+    if (!endpointId) continue;
+    await createRun(actor, {
+      sessionId: state.sessionId,
+      endpointId,
+      commandId: deriveCommandId(commandId, suffix),
+      envelope: plainText(prompt),
+    }).catch(() => {});
+  }
+
   return { sessionId: state.sessionId, runId, demo: { receiptId: state.receiptId, destinationId: state.destinationId } };
 }

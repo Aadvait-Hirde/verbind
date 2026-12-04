@@ -1,9 +1,9 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "../../db";
 import {
-  agentConnections, canvasEdges, identityProfiles, nlipMessages, packetRecords, runAttempts, runs, studioProjects, transferProposals, transfers, workSessions,
+  agentConnections, identityProfiles, nlipMessages, packetRecords, runAttempts, runs, studioProjects, transferProposals, transfers, workSessions, workspaces,
 } from "../../db/workspace";
-import { type Command, type Envelope, type Message } from "./contracts";
+import { defaultConsentPolicies, type Command, type Envelope, type Message } from "./contracts";
 import { AppError, required } from "./errors";
 import { credentialHeaders, openSecret, seal, type Actor } from "./identity";
 import { exchange, mapParts, scrubEnvelope, scrubValue, validateEnvelope } from "./protocol";
@@ -11,9 +11,9 @@ import { takeQuota } from "./quotas";
 import { enqueue, queue } from "./queue";
 import { addEvent, connectedEndpoint, lockSession } from "./session";
 import { sdkEnvelope } from "./sdk";
-import { displayParts, insertMessage, prepareParts, readArtifact, readMessage } from "./storage";
+import { insertMessage, prepareParts, readArtifact, readMessage } from "./storage";
 import { currentRelease, executeRevision } from "./studio";
-import { assertDispatchConsent, prepareProposal } from "./transfers";
+import { assertDispatchConsent } from "./transfers";
 
 type StartRun = Omit<Extract<Command, { type: "run.create" }>, "type">;
 
@@ -21,7 +21,19 @@ export async function createRun(actor: Actor, command: StartRun) {
   let envelope = validateEnvelope(command.envelope);
   const parts = [envelope, ...(envelope.Submessages ?? [])];
   if (parts.some(({ Format }) => Format === "token")) throw new AppError(422, "Credentials and conversation tokens are managed per agent connection.");
-  if ((command.shareIdentity || parts.some(({ Format }) => ["binary", "location"].includes(Format))) && !command.confirmedSensitive) {
+  const [wsRow] = await db.select({ consentPolicies: workspaces.consentPolicies }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).limit(1)
+    .catch(() => [{ consentPolicies: defaultConsentPolicies }]);
+  const policies = { ...defaultConsentPolicies, ...(wsRow?.consentPolicies ?? {}) };
+  const hasLocation = parts.some(({ Format }) => Format === "location");
+  const hasBinary = parts.some(({ Format }) => Format === "binary");
+  if (command.shareIdentity && policies.identity === "deny") throw new AppError(403, "Sharing your identity card is blocked by your workspace consent rules.");
+  if (hasLocation && policies.location === "deny") throw new AppError(403, "Sharing precise location is blocked by your workspace consent rules.");
+  if (hasBinary && policies.binary === "deny") throw new AppError(403, "Sharing local media or files is blocked by your workspace consent rules.");
+  const needsConfirmation =
+    (command.shareIdentity && policies.identity === "ask") ||
+    (hasLocation && policies.location === "ask") ||
+    (hasBinary && policies.binary === "ask");
+  if (needsConfirmation && !command.confirmedSensitive) {
     throw new AppError(422, "Review and confirm the sensitive data before sending.");
   }
   if (command.shareIdentity) {
@@ -41,7 +53,7 @@ export async function createRun(actor: Actor, command: StartRun) {
     const session = await lockSession(tx, actor, command.sessionId);
     const { endpoint } = await connectedEndpoint(tx, session.id, command.endpointId);
     const active = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.sessionId, session.id), inArray(runs.status, ["queued", "sending"]))).limit(12);
-    if (active.length >= (actor.guest ? 4 : 12)) throw new AppError(429, "Wait for an active request to finish.");
+    if (active.length >= (actor.guest ? 8 : 12)) throw new AppError(429, "Wait for an active request to finish.");
     const [run] = await tx.insert(runs).values({ sessionId: session.id, endpointId: endpoint.id, commandId: command.commandId }).onConflictDoNothing().returning();
     if (!run) {
       const [duplicate] = await tx.select().from(runs).where(and(eq(runs.sessionId, session.id), eq(runs.commandId, command.commandId)));
@@ -180,9 +192,9 @@ export async function processRun(runId: string) {
     }));
     const parts = await prepareParts(session.workspaceId, safe);
     const tokenCipher = peerTokens.length && (process.env.VERBIND_KEY_VERSION || process.env.VERBIND_ENCRYPTION_KEY_1) ? seal(JSON.stringify(peerTokens), key) : null;
-    const messageId = await db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       await lockSession(tx, { id: "runtime", workspaceId: session.workspaceId, guest: false }, session.id, true);
-      const id = await insertMessage(tx, runId, "RES", safe, parts);
+      await insertMessage(tx, runId, "RES", safe, parts);
       await tx.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, runId));
       await tx.update(runAttempts).set({ finishedAt: new Date(), outcome: "succeeded" }).where(eq(runAttempts.runId, runId));
       await tx.update(agentConnections).set({ status: "connected", peerTokens: tokenCipher }).where(and(
@@ -196,9 +208,7 @@ export async function processRun(runId: string) {
         runId, direction: "RES", route: `${endpoint.name} → Client`, transport: endpoint.transport, size,
         elapsed: Date.now() - start, valid: true, headers: responseHeaders, envelope: scrubEnvelope(result, [...secrets, ...echoed.map(({ Content }) => String(Content))]),
       });
-      return id;
     });
-    await createSuggestions(session.id, session.workspaceId, endpoint.id, messageId);
   } catch (error) {
     const unknown = attempted && !(error instanceof AppError);
     const status = unknown ? "delivery_unknown" : controller.signal.aborted ? "cancelled" : "failed";
@@ -211,23 +221,4 @@ export async function processRun(runId: string) {
       await addEvent(tx, session.id, { type: "run.finished", title: unknown ? "Delivery unknown" : "Request failed", detail: note, status: unknown ? "Delivery unknown" : "Failed", runId });
     });
   } finally { clearInterval(watcher); }
-}
-
-async function createSuggestions(sessionId: string, workspaceId: string, endpointId: string, messageId: string) {
-  const edges = await db.select().from(canvasEdges).where(and(eq(canvasEdges.sessionId, sessionId), eq(canvasEdges.sourceId, endpointId)));
-  if (!edges.length) return;
-  const responseParts = await displayParts(messageId);
-  for (const edge of edges) {
-    for (const [position, part] of responseParts.entries()) {
-      if (part.Format !== edge.format || part.Format === "token") continue;
-      try {
-        await db.transaction(async (tx) => {
-          await lockSession(tx, { id: "runtime", workspaceId, guest: false }, sessionId);
-          await prepareProposal(tx, { sessionId, messageId, destinationId: edge.destinationId, position, edgeId: edge.id });
-        });
-      } catch (error) {
-        if (!(error instanceof AppError)) throw error;
-      }
-    }
-  }
 }

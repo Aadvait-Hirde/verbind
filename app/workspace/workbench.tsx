@@ -1,18 +1,24 @@
 "use client";
 
-import { ArrowRight, Check, Ellipsis, Loader2, Pencil, Plus, Shield, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  ArrowRight, Check, ChevronsUpDown, Ellipsis, Loader2, Pencil, Plus,
+  Power, RotateCw, Trash2, X,
+} from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, IconButton, SearchInput, StatusBadge } from "../design-system/primitives";
+import { Button, ConfirmDialog, IconButton, SearchInput, Select, StatusBadge } from "../design-system/primitives";
 import { RenderPart, ResultViewer } from "./artifacts";
 import { AgentCanvas, type CanvasAction } from "./canvas";
 import { useOlderRecords } from "./history";
-import { formatTime, type Proposal, type Result } from "./model";
+import { formatTime, plainText, type Proposal, type Result } from "./model";
 import { useWorkspace } from "./state";
-import { Code, Empty, Modal } from "./ui";
+import { AgentIcon, Code, Empty, Modal } from "./ui";
 
-export function WorkbenchTabs({ current }: { current: "canvas" | "activity" | "wire" }) {
+const DROPDOWN_EASE = [0.22, 1, 0.36, 1] as const;
+
+export function WorkbenchTabs({ current }: { current: "canvas" | "activity" }) {
   return (
     <nav className="tabs" aria-label="Workbench view">
       <Link href="/workspace" aria-current={current === "canvas" ? "page" : undefined}>
@@ -20,8 +26,178 @@ export function WorkbenchTabs({ current }: { current: "canvas" | "activity" | "w
         <span className="mobile-canvas-name">Agents</span>
       </Link>
       <Link href="/workspace/activity" aria-current={current === "activity" ? "page" : undefined}>Activity</Link>
-      <Link href="/workspace/wire" aria-current={current === "wire" ? "page" : undefined}>Wire Inspector</Link>
     </nav>
+  );
+}
+
+function SessionSwitcher({
+  onRequestDelete,
+}: {
+  onRequestDelete: (target: { id: string; name: string }) => void;
+}) {
+  const { workspace, session, selectSession, createSession, command } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canDelete = workspace.guest || workspace.spaces.some(({ id, role }) => id === workspace.id && role === "owner");
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+        setRenamingId(null);
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+        setRenamingId(null);
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  async function saveInlineRename(event: FormEvent, sessionId: string) {
+    event.preventDefault();
+    const trimmed = renameDraft.trim();
+    setRenamingId(null);
+    if (!trimmed) return;
+    try {
+      await command({ type: "session.rename", sessionId, name: trimmed });
+      toast.success("Session renamed");
+    } catch {
+      /* toasted by command */
+    }
+  }
+
+  return (
+    <div ref={containerRef} className="session-switcher">
+      <button
+        type="button"
+        className={`session-switcher-trigger${open ? " session-switcher-trigger-open" : ""}`}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="Switch session"
+        title="Switch session"
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <ChevronsUpDown size={15} strokeWidth={1.75} aria-hidden="true" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            className="session-switcher-menu"
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -3, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: DROPDOWN_EASE }}
+          >
+            <span className="ws-menu-heading">Sessions</span>
+            <div className="session-switcher-list">
+              {workspace.sessions.map((item) => {
+                const active = item.id === session.id;
+                const count = item.agentCount ?? item.agents.length;
+                return (
+                  <div key={item.id} className={`session-item-row${active ? " session-item-row-active" : ""}`}>
+                    {renamingId === item.id ? (
+                      <form className="session-inline-form" onSubmit={(event) => void saveInlineRename(event, item.id)}>
+                        <input
+                          autoFocus
+                          aria-label="Rename session"
+                          maxLength={120}
+                          value={renameDraft}
+                          onChange={(event) => setRenameDraft(event.target.value)}
+                          onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setRenamingId(null); } }}
+                        />
+                        <IconButton type="submit" size="small" aria-label="Save name"><Check size={13} /></IconButton>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="session-select-btn"
+                          onClick={() => {
+                            selectSession(item.id);
+                            setOpen(false);
+                          }}
+                        >
+                          <span className={`session-dot${item.ended ? " session-dot-ended" : ""}`} aria-hidden="true" />
+                          <span className="session-select-copy">
+                            <span className="session-select-name">{item.name}</span>
+                            <span className="session-select-meta">{count} {count === 1 ? "agent" : "agents"}{item.ended ? " · Ended" : ""}</span>
+                          </span>
+                          {active && <Check size={13} strokeWidth={2.1} className="ws-menu-check" aria-hidden="true" />}
+                        </button>
+                        <span className="session-item-actions">
+                          {!item.ended && (
+                            <button
+                              type="button"
+                              title="Rename Session"
+                              aria-label={`Rename ${item.name}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setRenamingId(item.id);
+                                setRenameDraft(item.name);
+                              }}
+                            >
+                              <Pencil size={12} aria-hidden="true" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className="session-action-danger"
+                              title="Delete Session"
+                              aria-label={`Delete ${item.name}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setOpen(false);
+                                onRequestDelete({ id: item.id, name: item.name });
+                              }}
+                            >
+                              <Trash2 size={12} aria-hidden="true" />
+                            </button>
+                          )}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="menu-sep" role="separator" />
+            <div className="ws-menu-actions">
+              {workspace.guest ? (
+                <Link role="menuitem" href="/demo" onClick={() => setOpen(false)}>
+                  <Plus size={14} aria-hidden="true" /> <span>Restart Travel Demo</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    void createSession();
+                  }}
+                >
+                  <Plus size={14} aria-hidden="true" /> <span>New Session</span>
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -30,14 +206,30 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
   const [overlay, setOverlay] = useState<CanvasAction | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
-  const [confirmAction, setConfirmAction] = useState<"end" | "delete" | null>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ action: "end" | "delete"; id: string; name: string } | null>(null);
   const [confirmPending, setConfirmPending] = useState(false);
   const [confirmError, setConfirmError] = useState("");
+  const optionsRef = useRef<HTMLDivElement>(null);
 
   const close = () => setOverlay(null);
-  const suggestions = session.proposals.filter(({ status }) => status === "pending");
   const canDelete = workspace.guest || workspace.spaces.some(({ id, role }) => id === workspace.id && role === "owner");
-  const identityLabel = workspace.profile.name ? workspace.profile.name : "Anonymous";
+
+  useEffect(() => {
+    if (!optionsOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!optionsRef.current?.contains(event.target as Node)) setOptionsOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOptionsOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [optionsOpen]);
 
   const restart = workspace.guest
     ? <Link className="button button-primary" href="/demo">Restart Travel Demo</Link>
@@ -63,15 +255,15 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
   }
 
   async function applySessionAction() {
-    if (!confirmAction || !session.id || confirmPending) return;
+    if (!confirmAction || confirmPending) return;
     setConfirmPending(true);
     setConfirmError("");
     try {
       await command({
-        type: confirmAction === "delete" ? "session.delete" : "session.end",
-        sessionId: session.id,
+        type: confirmAction.action === "delete" ? "session.delete" : "session.end",
+        sessionId: confirmAction.id,
       }, { quiet: true });
-      toast.success(confirmAction === "delete" ? `Deleted ${session.name}` : `Ended ${session.name}`);
+      toast.success(confirmAction.action === "delete" ? `Deleted ${confirmAction.name}` : `Ended ${confirmAction.name}`);
       setConfirmAction(null);
     } catch (problem) {
       setConfirmError(problem instanceof Error ? problem.message : "Could not update session.");
@@ -102,6 +294,14 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
             <h1 onDoubleClick={beginRename} title={session.ended ? undefined : "Double-click to rename"}>
               {session.name}
             </h1>
+            {workspace.sessions.length > 0 && (
+              <SessionSwitcher
+                onRequestDelete={(target) => {
+                  setConfirmError("");
+                  setConfirmAction({ action: "delete", ...target });
+                }}
+              />
+            )}
             {session.id && !session.ended && (
               <IconButton size="small" className="rename-trigger" aria-label="Rename session" title="Rename session" onClick={beginRename}>
                 <Pencil size={14} />
@@ -111,62 +311,75 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
         )}
 
         <div className="heading-actions">
-          <Link href="/workspace/settings" className="button identity-button">
-            <Shield size={14} /> {identityLabel}
-          </Link>
-          <details className="toolbar-menu">
-            <summary className="icon-button" aria-label="Session options"><Ellipsis /></summary>
-            <div className="menu-popover">
-              {!workspace.guest && (
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    void createSession();
-                  }}
+          {!workspace.guest && (
+            <Button size="small" onClick={() => void createSession()}>
+              <Plus size={14} /> New Session
+            </Button>
+          )}
+          <div ref={optionsRef} className="toolbar-menu">
+            <IconButton
+              aria-label="Session options"
+              aria-expanded={optionsOpen}
+              onClick={() => setOptionsOpen((prev) => !prev)}
+            >
+              <Ellipsis />
+            </IconButton>
+            <AnimatePresence>
+              {optionsOpen && (
+                <motion.div
+                  role="menu"
+                  className="menu-popover"
+                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -3, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: DROPDOWN_EASE }}
                 >
-                  New Session
-                </button>
+                  {session.id && !session.ended && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => { setOptionsOpen(false); beginRename(); }}
+                    >
+                      <Pencil size={14} aria-hidden="true" /> <span>Rename Session</span>
+                    </button>
+                  )}
+                  <Link role="menuitem" href="/workspace/sessions" onClick={() => setOptionsOpen(false)}>
+                    <ArrowRight size={14} aria-hidden="true" /> <span>Session Overview</span>
+                  </Link>
+                  {session.id && !session.ended && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOptionsOpen(false);
+                        setConfirmError("");
+                        setConfirmAction({ action: "end", id: session.id, name: session.name });
+                      }}
+                    >
+                      <Power size={14} aria-hidden="true" /> <span>End Session</span>
+                    </button>
+                  )}
+                  {session.id && canDelete && (
+                    <>
+                      <div className="menu-sep" role="separator" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="session-delete"
+                        onClick={() => {
+                          setOptionsOpen(false);
+                          setConfirmError("");
+                          setConfirmAction({ action: "delete", id: session.id, name: session.name });
+                        }}
+                      >
+                        <Trash2 size={14} aria-hidden="true" /> <span>Delete Session</span>
+                      </button>
+                    </>
+                  )}
+                </motion.div>
               )}
-              {session.id && !session.ended && (
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    beginRename();
-                  }}
-                >
-                  Rename Session
-                </button>
-              )}
-              <Link href="/workspace/sessions">Session Overview</Link>
-              {session.id && !session.ended && (
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    setConfirmError("");
-                    setConfirmAction("end");
-                  }}
-                >
-                  End Session
-                </button>
-              )}
-              {session.id && canDelete && (
-                <button
-                  type="button"
-                  className="session-delete"
-                  onClick={(event) => {
-                    event.currentTarget.closest("details")?.removeAttribute("open");
-                    setConfirmError("");
-                    setConfirmAction("delete");
-                  }}
-                >
-                  <Trash2 size={14} aria-hidden="true" /> Delete Session
-                </button>
-              )}
-            </div>
-          </details>
+            </AnimatePresence>
+          </div>
         </div>
       </div>
 
@@ -175,29 +388,19 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
       {activity ? (
         <ActivityTable />
       ) : session.ended ? (
-        <Empty title="Session ended">{restart}</Empty>
+        <Empty title="Session Ended">{restart}</Empty>
       ) : session.agents.length ? (
-        <>
-          {suggestions.length > 0 && (
-            <div className="suggestion-strip">
-              <strong>Suggested transfers</strong>
-              {suggestions.map((proposal) => (
-                <Button size="small" key={proposal.id} onClick={() => setOverlay({ type: "suggestion", proposal })}>
-                  Review {proposal.payload.Label ?? proposal.payload.Format} <ArrowRight />
-                </Button>
-              ))}
-            </div>
-          )}
-          <AgentCanvas key={session.id} session={session} action={setOverlay} />
-        </>
+        <AgentCanvas key={session.id} session={session} action={setOverlay} />
       ) : (
         <div className="canvas canvas-empty">
-          <Empty title="Connect Your First Agent" detail="Add an endpoint or start with the travel demo.">
-            <span className="empty-actions">
-              <Button kind="primary" onClick={() => setConnectOpen(true)}><Plus /> Connect an Agent</Button>
-              <Link className="button" href="/demo">Try Travel Demo</Link>
-            </span>
-          </Empty>
+          <div className="canvas-empty-card">
+            <Empty title="Connect Your First Agent" detail="Add an NLIP endpoint or explore the 9-agent disruption recovery demo.">
+              <span className="empty-actions">
+                <Button kind="primary" onClick={() => setConnectOpen(true)}><Plus /> Connect An Agent</Button>
+                <Link className="button" href="/demo">Try Live Demo</Link>
+              </span>
+            </Empty>
+          </div>
         </div>
       )}
 
@@ -216,14 +419,14 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
       )}
       {confirmAction && (
         <ConfirmDialog
-          title={confirmAction === "delete" ? `Delete ${session.name}?` : `End ${session.name}?`}
+          title={confirmAction.action === "delete" ? `Delete ${confirmAction.name}?` : `End ${confirmAction.name}?`}
           description={
-            confirmAction === "delete"
+            confirmAction.action === "delete"
               ? "This permanently removes the session, its saved routes, messages, traces, and consent audit."
               : "All agent connections in this session will close and session permissions will expire."
           }
-          confirmLabel={confirmAction === "delete" ? "Delete session" : "End session"}
-          danger={confirmAction === "delete"}
+          confirmLabel={confirmAction.action === "delete" ? "Delete session" : "End session"}
+          danger={confirmAction.action === "delete"}
           pending={confirmPending}
           error={confirmError}
           onConfirm={() => void applySessionAction()}
@@ -272,7 +475,6 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
     }
   }, [command, position, result, session.id]);
 
-  // Auto-prepare the transfer proposal immediately when opening or changing target/fields.
   useEffect(() => {
     if (initial || !result || !destination) return;
     let active = true;
@@ -314,37 +516,58 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
       className="transfer-dialog"
     >
       <div className="transfer-parties">
-        <div><span>From</span><strong>{source?.name}</strong></div>
-        <ArrowRight size={16} />
-        <div>
-          <label htmlFor="route-target">To</label>
-          <select
+        <div className="transfer-party-col">
+          <span className="transfer-party-label">From</span>
+          <div className="transfer-party-agent">
+            <AgentIcon name={source?.name} size={18} />
+            <strong>{source?.name}</strong>
+          </div>
+        </div>
+        <span className="transfer-arrow-badge" aria-hidden="true">
+          <ArrowRight size={15} strokeWidth={1.8} />
+        </span>
+        <div className="transfer-party-col">
+          <span className="transfer-party-label">To</span>
+          <Select
             id="route-target"
+            ariaLabel="Destination agent"
             value={destination}
             disabled={Boolean(initial)}
-            onChange={(event) => {
-              setDestination(event.target.value);
+            fullWidth
+            size="small"
+            options={targets.map((agent) => ({ value: agent.id, label: agent.name }))}
+            onChange={(next) => {
+              setDestination(next);
               setProposal(undefined);
             }}
-          >
-            {targets.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
-          </select>
+          />
         </div>
       </div>
 
       {!initial && keys.length > 0 && (
-        <fieldset className="field-picker">
-          <legend>Select fields (all by default)</legend>
-          {keys.map((key) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={fields.includes(key)}
-                onChange={() => setFields(fields.includes(key) ? fields.filter((field) => field !== key) : [...fields, key])}
-              /> {key}
-            </label>
-          ))}
-        </fieldset>
+        <div className="transfer-fields-card">
+          <div className="transfer-fields-head">
+            <span>Select Fields</span>
+            <small>{fields.length ? `${fields.length} of ${keys.length} selected` : "All fields included"}</small>
+          </div>
+          <div className="transfer-field-chips" role="group" aria-label="Fields to include">
+            {keys.map((key) => {
+              const active = fields.includes(key);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`field-chip${active ? " field-chip-active" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => setFields(active ? fields.filter((field) => field !== key) : [...fields, key])}
+                >
+                  {active && <Check size={12} strokeWidth={2.2} aria-hidden="true" />}
+                  <span className="mono">{key}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       )}
 
       {preparing && !proposal ? (
@@ -353,18 +576,17 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
         </div>
       ) : proposal ? (
         <>
-          <div className="transfer-payload">
-            <strong>{proposal.payload.Label ?? proposal.payload.Format}</strong>
-            <Code value={proposal.payload.Content} />
+          <div className="transfer-payload-wrap">
+            <Code value={proposal.payload.Content} label={proposal.payload.Label ?? `NLIP · ${proposal.payload.Format}`} />
           </div>
           {part?.artifact && <RenderPart part={part} />}
           {proposal.status === "pending" ? (
             <div className="dialog-actions split-actions">
               <Button disabled={pending || preparing} onClick={() => void decide("deny")}>Deny</Button>
               <div>
-                <Button className="consent-session" disabled={pending || preparing} onClick={() => void decide("session")}>Allow for Session</Button>
+                <Button className="consent-session" disabled={pending || preparing} onClick={() => void decide("session")}>Allow For Session</Button>
                 <Button kind="primary" disabled={pending || preparing} onClick={() => void decide(proposal.covered ? "grant" : "once")}>
-                  {proposal.covered ? "Send with Grant" : "Allow Once"}
+                  {proposal.covered ? "Send With Grant" : "Allow Once"}
                 </Button>
               </div>
             </div>
@@ -387,10 +609,38 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
 }
 
 export function ActivityTable() {
-  const { session } = useWorkspace();
+  const { session, command } = useWorkspace();
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [retryingRunId, setRetryingRunId] = useState<string | null>(null);
   const history = useOlderRecords(session.id, "events", session.activity, session.activity.length >= 100 ? session.activity.at(-1)?.id : undefined);
+
+  const runsById = new Map(session.runs.map((r) => [r.id, r]));
+
+  async function retryRun(runId: string) {
+    const failedRun = runsById.get(runId);
+    if (!failedRun) return;
+    setRetryingRunId(runId);
+    try {
+      const reqPacket = session.packets.find((p) => p.runId === runId && p.direction === "REQ");
+      const rawEnvelope = reqPacket?.envelope && typeof reqPacket.envelope === "object" && "Format" in reqPacket.envelope
+        ? (reqPacket.envelope as Parameters<typeof command>[0] extends { envelope: infer E } ? E : never)
+        : plainText("Retry previous request");
+      await command({
+        type: "run.create",
+        sessionId: session.id,
+        endpointId: failedRun.endpointId,
+        commandId: crypto.randomUUID(),
+        envelope: rawEnvelope,
+        confirmedSensitive: true,
+      });
+      toast.success("Retrying request");
+    } catch {
+      /* toasted */
+    } finally {
+      setRetryingRunId(null);
+    }
+  }
 
   const filtered = history.entries.filter((event) => {
     if (statusFilter === "consent" && !["Allowed once", "Allowed for session", "Denied"].includes(event.status)) return false;
@@ -401,19 +651,24 @@ export function ActivityTable() {
   });
 
   if (!history.entries.length) {
-    return <Empty title="No activity yet" detail="Send a request or route a result to see it here." />;
+    return <Empty title="No Activity Yet" detail="Send a request or route a result to see it here." />;
   }
 
   return (
     <>
       <div className="filter-bar">
-        <SearchInput label="Search activity" placeholder="Search events and details" value={query} onChange={setQuery} />
-        <select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-          <option value="all">All statuses</option>
-          <option value="succeeded">Succeeded</option>
-          <option value="consent">Consent decisions</option>
-          <option value="failed">Failed &amp; denied</option>
-        </select>
+        <SearchInput label="Search activity" placeholder="Search events and details" value={query} onChange={setQuery} className="grow" />
+        <Select
+          ariaLabel="Filter by status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "all", label: "All Statuses" },
+            { value: "succeeded", label: "Succeeded" },
+            { value: "consent", label: "Consent Decisions" },
+            { value: "failed", label: "Failed & Denied" },
+          ]}
+        />
       </div>
 
       {filtered.length ? (
@@ -421,29 +676,47 @@ export function ActivityTable() {
           <table className="workspace-table">
             <thead><tr><th>Event</th><th>Status</th><th>Time</th></tr></thead>
             <tbody>
-              {filtered.map((event) => (
-                <tr key={event.id}>
-                  <td>
-                    <strong>{event.title}</strong>
-                    <small>
-                      {event.detail}
-                      {event.runId && <> · <Link href={`/workspace/wire?run=${event.runId}`}>Packets</Link></>}
-                    </small>
-                  </td>
-                  <td>{event.status && <StatusBadge>{event.status}</StatusBadge>}</td>
-                  <td className="mono">{formatTime(event.time)}</td>
-                </tr>
-              ))}
+              {filtered.map((event) => {
+                const failedRun = event.runId ? runsById.get(event.runId) : undefined;
+                const canRetry = Boolean(failedRun && ["failed", "delivery_unknown", "cancelled"].includes(failedRun.status) && !session.ended);
+                return (
+                  <tr key={event.id}>
+                    <td>
+                      <strong>{event.title}</strong>
+                      <small>
+                        {event.detail}
+                        {event.runId && <> · <Link href={`/workspace/wire?run=${event.runId}`}>Packets</Link></>}
+                      </small>
+                    </td>
+                    <td>
+                      <div className="row-between" style={{ justifyContent: "flex-start" }}>
+                        {event.status && <StatusBadge>{event.status}</StatusBadge>}
+                        {canRetry && event.runId && (
+                          <Button
+                            size="small"
+                            kind="quiet"
+                            disabled={retryingRunId === event.runId}
+                            onClick={() => void retryRun(event.runId!)}
+                          >
+                            <RotateCw size={12} className={retryingRunId === event.runId ? "node-spinner" : undefined} /> Retry
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                    <td className="mono">{formatTime(event.time)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       ) : (
-        <Empty title="No matching events" detail="Try clearing your search or status filter." />
+        <Empty title="No Matching Events" detail="Try clearing your search or status filter." />
       )}
 
       {history.next && (
         <div className="dialog-actions">
-          <Button disabled={history.pending} onClick={() => void history.load()}>Load older events</Button>
+          <Button disabled={history.pending} onClick={() => void history.load()}>Load Older Events</Button>
         </div>
       )}
       {history.error && <p className="form-error" role="alert">{history.error}</p>}

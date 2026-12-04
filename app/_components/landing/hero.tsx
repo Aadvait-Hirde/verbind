@@ -208,10 +208,10 @@ export function LandingHero() {
     >
       <Brand light />
       <nav aria-label="Site" className="desktop-nav">
+        <a href="#exchange">Exchange</a>
+        <a href="#protocol">Formats</a>
         <Link href="/workspace">Workbench</Link>
-        <Link href="/workspace/directory">Directory</Link>
-        <Link href="/workspace/studio">Endpoint Studio</Link>
-        <a href="#protocol">Protocol</a>
+        <Link href="/demo">Demo</Link>
         <Link href="/ethics">Ethics</Link>
       </nav>
       <div className="desktop-auth">

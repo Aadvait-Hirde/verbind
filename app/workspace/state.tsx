@@ -61,6 +61,8 @@ function defaultOptimistic(workspace: Workspace, cmd: Command): Workspace | null
         graphRevision: s.graphRevision + 1,
         edges: s.edges.filter((e) => e.id !== cmd.edgeId),
       }));
+    case "workspace.policies":
+      return { ...workspace, policies: cmd.policies };
     case "agent.connect": {
       if (!cmd.endpointId) return null;
       const agent = workspace.directory.find((item) => item.id === cmd.endpointId);
@@ -74,6 +76,7 @@ function defaultOptimistic(workspace: Workspace, cmd: Command): Workspace | null
         };
         return {
           ...s,
+          graphRevision: s.graphRevision + 1,
           agents: [...s.agents, { ...agent, status: "connected" }],
           nodes: [...s.nodes.filter((n) => n.endpointId !== agent.id), pos],
           agentCount: (s.agentCount ?? s.agents.length) + 1,

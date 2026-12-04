@@ -40,6 +40,7 @@ test("workspace CRUD and canvas positioning commands validate cleanly", () => {
     { type: "agent.discover", endpointId: id },
     { type: "studio.delete", id },
     { type: "workspace.delete", workspaceId: id },
+    { type: "workspace.policies", policies: { transfer: "ask", location: "deny", binary: "allow", identity: "ask" } },
     { type: "agent.connect", sessionId: id, endpointId: second, x: 240, y: 120 },
   ]) {
     assert.equal(commandSchema.safeParse(valid).success, true, `Expected ${valid.type} to pass`);
@@ -50,6 +51,7 @@ test("workspace CRUD and canvas positioning commands validate cleanly", () => {
     { type: "agent.update", endpointId: id, name: "Ops", formats: [] },
     { type: "agent.delete", endpointId: "not-a-uuid" },
     { type: "workspace.delete", workspaceId: "bad" },
+    { type: "workspace.policies", policies: { transfer: "invalid", location: "ask", binary: "ask", identity: "ask" } },
     { type: "agent.connect", sessionId: id, endpointId: second, x: 500_000, y: 0 },
   ]) {
     assert.equal(commandSchema.safeParse(invalid).success, false, `Expected invalid ${invalid.type} to fail`);

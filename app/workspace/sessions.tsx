@@ -162,7 +162,7 @@ export function Sessions() {
                   <ul className="line-list">
                     {session.agents.map((agent) => (
                       <li key={agent.id}>
-                        <span className="agent-inline"><AgentIcon />{agent.name}</span>
+                        <span className="agent-inline"><AgentIcon name={agent.name} size={18} />{agent.name}</span>
                         <small>{agent.transport}</small>
                       </li>
                     ))}

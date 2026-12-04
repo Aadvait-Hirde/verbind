@@ -56,7 +56,7 @@ export function LandingClosing() {
   const entered = useInView(sectionRef, { once: true, amount: 0.25 });
   const reducedMotion = useReducedMotion();
 
-  return <section ref={sectionRef} className="landing-closing" aria-labelledby="closing-title">
+  return <section ref={sectionRef} id="connect" className="landing-closing" aria-labelledby="closing-title">
     <div className="closing-inner">
       <div className="closing-emblem-stage">
         <svg className="closing-threads" viewBox="0 0 1440 240" aria-hidden="true">

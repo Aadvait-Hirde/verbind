@@ -10,7 +10,7 @@ import { AnimatePresence } from "motion/react";
 import { ArrowRight, GitFork, List, Map as MapIcon, Maximize, Minus, Network, Plus, Trash2, Workflow } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent } from "react";
 import { toast } from "sonner";
-import { Button, Field, IconButton } from "../../design-system/primitives";
+import { Button, Field, IconButton, Select } from "../../design-system/primitives";
 import {
   formatSchema,
   type Agent, type CanvasNode, type Format, type Proposal, type Result, type Run, type WorkspaceSession,
@@ -142,30 +142,41 @@ function RouteForm({ session, close }: { session: WorkspaceSession; close: () =>
   }
 
   return (
-    <Modal title="Add Route" description="Matching results will appear as suggested transfers." onClose={close}>
+    <Modal title="Add Route" description="Define a typed NLIP data route between two connected agents." onClose={close}>
       <form className="stack-form" onSubmit={save}>
         <Field label="From">
-          <select
+          <Select
+            ariaLabel="Source agent"
             value={sourceId}
-            onChange={(event) => {
-              setSourceId(event.target.value);
-              if (event.target.value === destinationId) {
-                setDestinationId(session.agents.find(({ id }) => id !== event.target.value)?.id ?? "");
+            fullWidth
+            options={session.agents.map((agent) => ({ value: agent.id, label: agent.name }))}
+            onChange={(next) => {
+              setSourceId(next);
+              if (next === destinationId) {
+                setDestinationId(session.agents.find(({ id }) => id !== next)?.id ?? "");
               }
             }}
-          >
-            {session.agents.map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
-          </select>
+          />
         </Field>
         <Field label="To">
-          <select value={destinationId} onChange={(event) => setDestinationId(event.target.value)}>
-            {session.agents.filter(({ id }) => id !== sourceId).map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
-          </select>
+          <Select
+            ariaLabel="Destination agent"
+            value={destinationId}
+            fullWidth
+            options={session.agents.filter(({ id }) => id !== sourceId).map((agent) => ({ value: agent.id, label: agent.name }))}
+            onChange={setDestinationId}
+          />
         </Field>
         <Field label="Format">
-          <select value={format ?? ""} onChange={(event) => setSelected(event.target.value as Format)} disabled={!compatible.length}>
-            {compatible.length ? compatible.map((entry) => <option key={entry}>{entry}</option>) : <option value="">No matching ports</option>}
-          </select>
+          <Select
+            ariaLabel="NLIP format"
+            value={format ?? ""}
+            disabled={!compatible.length}
+            fullWidth
+            placeholder="No matching ports"
+            options={compatible.map((entry) => ({ value: entry, label: entry }))}
+            onChange={(next) => setSelected(next as Format)}
+          />
         </Field>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="dialog-actions">
@@ -280,15 +291,17 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
       }
     };
 
+    const persisted = edgeList.filter((edge) => !edge.id.startsWith("optimistic:"));
+    if (!persisted.length) return;
     try {
-      for (let i = 0; i < edgeList.length; i++) {
-        const edge = edgeList[i];
+      for (let i = 0; i < persisted.length; i++) {
+        const edge = persisted[i];
         await command({
           type: "route.remove",
           sessionId,
           edgeId: edge.id,
           revision: rev++,
-        }, { skipRefresh: i < edgeList.length - 1 });
+        }, { skipRefresh: i < persisted.length - 1 });
       }
       setFocusedEdge((prev) => (edgeList.some((e) => e.id === prev) ? "" : prev));
       pushHistory({ label, undo: restore, redo: removeAgain });
@@ -1004,7 +1017,7 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
                   setContextMenu(null);
                 }}
               >
-                <Background variant={BackgroundVariant.Dots} gap={20} size={1.15} color="var(--canvas-dot)" />
+                <Background variant={BackgroundVariant.Dots} gap={13} size={1.05} color="var(--canvas-dot)" />
                 <Panel position="bottom-left" className="canvas-navigation" aria-label="Canvas navigation">
                   <IconButton title="Zoom out" aria-label="Zoom out" onClick={() => void changeView("zoomOut")}><Minus /></IconButton>
                   <button type="button" className="canvas-zoom-readout mono" title="Reset zoom" onClick={() => void changeView("resetZoom")}>{zoomPct}%</button>
@@ -1046,7 +1059,7 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
         <div className="agent-list">
           {graph.map(({ id, data }) => (
             <article key={id} className="agent-card">
-              <div className="agent-card-head"><AgentIcon /><h2>{data.agent.name}</h2></div>
+              <div className="agent-card-head"><AgentIcon name={data.agent.name} size={18} /><h2>{data.agent.name}</h2></div>
               {data.result ? <ResultSummaryCompact result={data.result} /> : <p className="muted">{data.agent.description}</p>}
               <div className="card-actions">
                 <Button size="small" onClick={() => openInspector(data.agent, "config")}>Configure</Button>
@@ -1110,7 +1123,7 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
         }}
       />
 
-      {session.edges.length > 0 && (
+      {showList && session.edges.length > 0 && (
         <section className="canvas-routes" aria-label="Saved routes">
           <h2>Routes <span>{session.edges.length}</span></h2>
           <ul>

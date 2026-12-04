@@ -1,16 +1,19 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity, Blocks, Check, ChevronDown, ChevronsUpDown, Ellipsis, Globe, LayoutGrid,
-  ListTree, LogIn, LogOut, Menu, Pencil, Radio, Settings, Trash2, UploadCloud, X,
+  ListTree, LogIn, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Radio, RotateCcw,
+  Settings, SlidersHorizontal, UploadCloud, X,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Toaster, toast } from "sonner";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { Toaster } from "sonner";
 import { authClient } from "@/utils/auth-client";
 import { Brand } from "../_components/brand";
-import { ConfirmDialog, WorkspaceMark } from "../design-system/primitives";
+import { IconButton, WorkspaceMark } from "../design-system/primitives";
 import { ConnectDialog } from "./connect";
 import { WorkspaceProvider, useWorkspace } from "./state";
 
@@ -24,30 +27,181 @@ export const workspaceLinks = [
   { href: "/workspace/settings", label: "Settings", icon: Settings },
 ];
 
+const SIDEBAR_EASE = [0.22, 1, 0.36, 1] as const;
+const SIDEBAR_EVENT = "verbind-sidebar-change";
+
+function subscribeSidebar(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener(SIDEBAR_EVENT, notify);
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener(SIDEBAR_EVENT, notify);
+  };
+}
+
+function readSidebarCollapsed() {
+  try {
+    return window.localStorage.getItem("verbind-sidebar-collapsed") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   return <WorkspaceProvider><Shell>{children}</Shell></WorkspaceProvider>;
+}
+
+function WorkspaceDropdown({ collapsed }: { collapsed: boolean }) {
+  const router = useRouter();
+  const { user, workspace, selectWorkspace } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const activeWorkspace = workspace.spaces.find(({ id }) => id === workspace.id);
+  const workspaceName = workspace.guest ? "Travel Ops" : activeWorkspace?.name ?? "Workspace";
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className={`ws-switcher${collapsed ? " ws-switcher-collapsed" : ""}`}>
+      <button
+        type="button"
+        className={`ws-switcher-trigger${open ? " ws-switcher-trigger-open" : ""}`}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        title={collapsed ? workspaceName : undefined}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <WorkspaceMark logoUrl={activeWorkspace?.logoUrl} />
+        {!collapsed && (
+          <>
+            <span className="ws-switcher-copy">
+              <span className="ws-switcher-name">{workspaceName}</span>
+            </span>
+            <ChevronsUpDown size={14} strokeWidth={1.75} className="ws-switcher-chevron" aria-hidden="true" />
+          </>
+        )}
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            role="menu"
+            className="ws-switcher-menu"
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -3, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: SIDEBAR_EASE }}
+          >
+            {user && workspace.spaces.length > 0 && (
+              <>
+                <span className="ws-menu-heading">Workspaces</span>
+                <div className="ws-menu-list">
+                  {workspace.spaces.map((item) => {
+                    const active = item.id === workspace.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        className={`ws-menu-workspace${active ? " ws-menu-workspace-active" : ""}`}
+                        onClick={() => {
+                          setOpen(false);
+                          selectWorkspace(item.id);
+                          router.push("/workspace");
+                        }}
+                      >
+                        <WorkspaceMark logoUrl={item.logoUrl} />
+                        <span className="ws-menu-workspace-info">
+                          <span className="ws-menu-workspace-title">{item.name}</span>
+                          <span className="ws-menu-workspace-role">{item.role === "owner" ? "Owner" : "Member"} · {item.kind === "organization" ? "Organization" : "Personal"}</span>
+                        </span>
+                        {active && <Check size={14} strokeWidth={2.1} className="ws-menu-check" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="menu-sep" role="separator" />
+              </>
+            )}
+
+            <div className="ws-menu-actions">
+              {user ? (
+                <>
+                  {activeWorkspace?.role === "owner" && (
+                    <Link
+                      role="menuitem"
+                      href="/workspace/settings"
+                      onClick={() => setOpen(false)}
+                    >
+                      <SlidersHorizontal size={14} strokeWidth={1.7} aria-hidden="true" />
+                      <span>Workspace Settings</span>
+                    </Link>
+                  )}
+                  <Link
+                    role="menuitem"
+                    href="/onboarding/new"
+                    onClick={() => setOpen(false)}
+                  >
+                    <Plus size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Create Workspace</span>
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link role="menuitem" href="/demo" onClick={() => setOpen(false)}>
+                    <RotateCcw size={14} strokeWidth={1.7} aria-hidden="true" />
+                    <span>Restart Travel Demo</span>
+                  </Link>
+                  <Link role="menuitem" href="/sign-in" onClick={() => setOpen(false)}>
+                    <LogIn size={14} strokeWidth={1.7} aria-hidden="true" />
+                    <span>Sign In</span>
+                  </Link>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }
 
 function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    user, workspace, session, selectSession, selectWorkspace, createSession, command,
-    connectOpen, setConnectOpen, setEndpointDraft, loading, error, clearError,
+    user, workspace, session, connectOpen, setConnectOpen, setEndpointDraft, loading, error, clearError,
   } = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [endpoint, setEndpoint] = useState("");
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
-  const [deleteError, setDeleteError] = useState("");
+  const accountRef = useRef<HTMLDivElement>(null);
 
   const displayName = workspace.profile.name || user?.name || "Guest";
   const initials = displayName.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
-  const activeWorkspace = workspace.spaces.find(({ id }) => id === workspace.id);
-  const workspaceName = workspace.guest ? "Travel Ops" : activeWorkspace?.name ?? "Workspace";
-  const canDeleteSessions = workspace.guest || activeWorkspace?.role === "owner";
+
+  function toggleCollapsed() {
+    try {
+      window.localStorage.setItem("verbind-sidebar-collapsed", collapsed ? "0" : "1");
+      window.dispatchEvent(new Event(SIDEBAR_EVENT));
+    } catch {}
+  }
 
   useEffect(() => {
     if (loading || pathname !== "/workspace" || window.location.hash !== "#connect") return;
@@ -56,27 +210,22 @@ function Shell({ children }: { children: ReactNode }) {
     else router.push("/sign-in");
   }, [loading, pathname, router, session.id, setConnectOpen]);
 
-  // Dropdown menus are <details> elements, which stay open until their summary is clicked again.
-  // Close them on an outside press, on Escape, and after navigation.
   useEffect(() => {
-    const menus = () => document.querySelectorAll<HTMLDetailsElement>(".workspace-shell details[open]");
-    function press(event: PointerEvent) {
-      for (const menu of menus()) if (!menu.contains(event.target as Node)) menu.open = false;
+    function onPointerDown(event: PointerEvent) {
+      if (accountRef.current && !accountRef.current.contains(event.target as Node)) setAccountOpen(false);
     }
-    function key(event: KeyboardEvent) {
+    function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
-      for (const menu of menus()) menu.open = false;
       setMenuOpen(false);
-      setRenamingId(null);
+      setAccountOpen(false);
     }
-    document.addEventListener("pointerdown", press);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", press); document.removeEventListener("keydown", key); };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
-
-  useEffect(() => {
-    for (const menu of document.querySelectorAll<HTMLDetailsElement>(".workspace-shell details[open]")) menu.open = false;
-  }, [pathname]);
 
   function connect(event: FormEvent) {
     event.preventDefault();
@@ -93,199 +242,114 @@ function Shell({ children }: { children: ReactNode }) {
     }
   }
 
-  async function submitRename(event: FormEvent, sessionId: string) {
-    event.preventDefault();
-    const trimmed = renameDraft.trim();
-    if (!trimmed) { setRenamingId(null); return; }
-    setRenamingId(null);
-    try {
-      await command({ type: "session.rename", sessionId, name: trimmed });
-      toast.success("Session renamed");
-    } catch {
-      /* error toasted by command */
-    }
-  }
+  return (
+    <div className={`workspace-shell${collapsed ? " workspace-shell-collapsed" : ""}`}>
+      <motion.aside
+        className={`workspace-sidebar${menuOpen ? " sidebar-open" : ""}${collapsed ? " sidebar-collapsed" : ""}`}
+        animate={{ width: collapsed ? 68 : 228 }}
+        transition={{ duration: 0.3, ease: SIDEBAR_EASE }}
+      >
+        <div className="sidebar-brand">
+          {collapsed ? (
+            <Link href="/" className="sidebar-mark-link" title="Verbind">
+              <Image src="/brand/logo-mark-black.png" width={24} height={24} alt="Verbind" unoptimized />
+            </Link>
+          ) : (
+            <Brand />
+          )}
+          <IconButton
+            size="small"
+            className="sidebar-collapse-btn"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            onClick={toggleCollapsed}
+          >
+            {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </IconButton>
+          <IconButton size="small" className="sidebar-close" aria-label="Close workspace menu" onClick={() => setMenuOpen(false)}>
+            <X />
+          </IconButton>
+        </div>
 
-  async function confirmDeleteSession() {
-    if (!deleteTarget || deletePending) return;
-    setDeletePending(true);
-    setDeleteError("");
-    try {
-      await command({ type: "session.delete", sessionId: deleteTarget.id }, { quiet: true });
-      toast.success(`Deleted ${deleteTarget.name}`);
-      setDeleteTarget(null);
-    } catch (problem) {
-      setDeleteError(problem instanceof Error ? problem.message : "Could not delete session.");
-    } finally {
-      setDeletePending(false);
-    }
-  }
+        <WorkspaceDropdown collapsed={collapsed} />
 
-  const selector = (
-    <details className="workspace-selector">
-      <summary>
-        <WorkspaceMark logoUrl={activeWorkspace?.logoUrl} />
-        <span className="workspace-switcher-name">{workspaceName}</span>
-        <ChevronsUpDown size={14} aria-hidden="true" />
-      </summary>
-      <div className="menu-popover">
-        {user && (
-          <>
-            <span className="menu-section-label">Workspaces</span>
-            {workspace.spaces.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="workspace-option"
-                aria-current={item.id === workspace.id ? "true" : undefined}
-                onClick={(event) => {
-                  event.currentTarget.closest("details")?.removeAttribute("open");
-                  selectWorkspace(item.id);
-                  router.push("/workspace");
-                }}
+        <nav aria-label="Workspace" className="sidebar-nav">
+          {workspaceLinks.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href || (href === "/workspace" && pathname === "/workspace/activity");
+            return (
+              <Link
+                key={href}
+                href={href}
+                title={collapsed ? label : undefined}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setMenuOpen(false)}
               >
-                <WorkspaceMark logoUrl={item.logoUrl} />
-                <span>{item.name}</span>
-              </button>
-            ))}
-            <Link href="/onboarding/new">Create workspace</Link>
-            {activeWorkspace?.role === "owner" && (
-              <Link href={activeWorkspace.configured ? "/onboarding/manage" : "/onboarding"}>
-                {activeWorkspace.configured ? "Workspace settings" : "Set up workspace"}
+                <Icon size={16} strokeWidth={1.65} aria-hidden="true" />
+                {!collapsed && <span>{label}</span>}
               </Link>
-            )}
-          </>
-        )}
-        {workspace.id && (
-          <>
-            <span className="menu-section-label">Sessions</span>
-            {workspace.sessions.map((item) => (
-              <div key={item.id} className="session-item-row">
-                {renamingId === item.id ? (
-                  <form className="session-inline-form" onSubmit={(event) => void submitRename(event, item.id)}>
-                    <input
-                      autoFocus
-                      aria-label="Rename session"
-                      maxLength={120}
-                      value={renameDraft}
-                      onChange={(event) => setRenameDraft(event.target.value)}
-                      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setRenamingId(null); } }}
-                    />
-                    <button type="submit" className="icon-button icon-button-small" aria-label="Save name"><Check size={14} /></button>
-                  </form>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="session-select-btn"
-                      aria-current={item.id === session.id ? "true" : undefined}
-                      onClick={(event) => {
-                        event.currentTarget.closest("details")?.removeAttribute("open");
-                        selectSession(item.id);
-                        router.push("/workspace");
-                      }}
-                    >
-                      <span className={`session-dot${item.ended ? " session-dot-ended" : ""}`} aria-hidden="true" />
-                      <span>{item.name}</span>
-                    </button>
-                    <span className="session-item-actions">
-                      {!item.ended && (
-                        <button
-                          type="button"
-                          title="Rename session"
-                          aria-label={`Rename ${item.name}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setRenamingId(item.id);
-                            setRenameDraft(item.name);
-                          }}
-                        >
-                          <Pencil size={12} aria-hidden="true" />
-                        </button>
-                      )}
-                      {canDeleteSessions && (
-                        <button
-                          type="button"
-                          className="session-action-danger"
-                          title="Delete session"
-                          aria-label={`Delete ${item.name}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            event.currentTarget.closest("details")?.removeAttribute("open");
-                            setDeleteError("");
-                            setDeleteTarget({ id: item.id, name: item.name });
-                          }}
-                        >
-                          <Trash2 size={12} aria-hidden="true" />
-                        </button>
-                      )}
-                    </span>
-                  </>
-                )}
-              </div>
-            ))}
-          </>
-        )}
-        {!workspace.id ? (
-          <Link href="/sign-in">Sign in</Link>
-        ) : workspace.guest ? (
-          <Link href="/demo">Restart travel demo</Link>
-        ) : (
+            );
+          })}
+        </nav>
+
+        <div ref={accountRef} className="account-menu">
           <button
             type="button"
-            onClick={(event) => {
-              event.currentTarget.closest("details")?.removeAttribute("open");
-              void createSession();
-              router.push("/workspace");
-            }}
+            className="account-trigger"
+            aria-expanded={accountOpen}
+            title={collapsed ? displayName : undefined}
+            onClick={() => setAccountOpen((prev) => !prev)}
           >
-            New session
+            <span className="avatar">{initials}</span>
+            {!collapsed && (
+              <>
+                <span className="account-trigger-name">{displayName}</span>
+                <ChevronDown size={14} className="account-trigger-chevron" aria-hidden="true" />
+              </>
+            )}
           </button>
-        )}
-      </div>
-    </details>
-  );
-
-  return (
-    <div className="workspace-shell">
-      <aside className={`workspace-sidebar${menuOpen ? " sidebar-open" : ""}`}>
-        <div className="sidebar-brand">
-          <Brand />
-          <button className="icon-button sidebar-close" aria-label="Close workspace menu" onClick={() => setMenuOpen(false)}><X /></button>
+          <AnimatePresence>
+            {accountOpen && (
+              <motion.div
+                role="menu"
+                className="menu-popover account-popover"
+                initial={{ opacity: 0, y: 4, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 3, scale: 0.98 }}
+                transition={{ duration: 0.16, ease: SIDEBAR_EASE }}
+              >
+                <Link role="menuitem" href="/workspace/settings" onClick={() => setAccountOpen(false)}>
+                  <Settings size={14} aria-hidden="true" /> <span>Settings</span>
+                </Link>
+                {user ? (
+                  <button type="button" role="menuitem" onClick={() => { setAccountOpen(false); void signOut(); }}>
+                    <LogOut size={14} aria-hidden="true" /> <span>Sign Out</span>
+                  </button>
+                ) : (
+                  <Link role="menuitem" href="/sign-in" onClick={() => setAccountOpen(false)}>
+                    <LogIn size={14} aria-hidden="true" /> <span>Sign In</span>
+                  </Link>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-        {selector}
-        <nav aria-label="Workspace" className="sidebar-nav">
-          {workspaceLinks.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              aria-current={pathname === href || (href === "/workspace" && pathname === "/workspace/activity") ? "page" : undefined}
-              onClick={() => setMenuOpen(false)}
-            >
-              <Icon size={16} />{label}
-            </Link>
-          ))}
-        </nav>
-        <details className="account-menu">
-          <summary><span className="avatar">{initials}</span><span>{displayName}</span><ChevronDown size={14} /></summary>
-          <div className="menu-popover">
-            <Link href="/workspace/settings" onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}><Settings size={15} /> Settings</Link>
-            {user ? <button onClick={() => void signOut()}><LogOut size={15} /> Sign out</button> : <Link href="/sign-in"><LogIn size={15} /> Sign in</Link>}
-          </div>
-        </details>
-      </aside>
+      </motion.aside>
+
       {menuOpen && <button className="sidebar-scrim" aria-label="Close workspace menu" onClick={() => setMenuOpen(false)} />}
+
       <div className="workspace-main">
         <header className="workspace-header">
           <div className="compact-header">
             <Brand />
-            {selector}
-            <button className="icon-button" aria-expanded={menuOpen} aria-label="Open workspace menu" onClick={() => setMenuOpen(!menuOpen)}><Menu /></button>
+            <WorkspaceDropdown collapsed={false} />
+            <IconButton aria-expanded={menuOpen} aria-label="Open workspace menu" onClick={() => setMenuOpen(!menuOpen)}>
+              <Menu />
+            </IconButton>
           </div>
           <div className="endpoint-toolbar">
             <form onSubmit={connect}>
               <label className="field-icon endpoint-field">
-                <Globe size={17} aria-hidden="true" />
+                <Globe size={16} aria-hidden="true" />
                 <span className="sr-only">Endpoint URL</span>
                 <input inputMode="url" placeholder="Endpoint URL" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} />
               </label>
@@ -298,6 +362,7 @@ function Shell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
       <nav className="bottom-nav" aria-label="Mobile workspace">
         {[workspaceLinks[0], workspaceLinks[1], workspaceLinks[4]].map(({ href, label, icon: Icon }) => (
           <Link
@@ -311,24 +376,14 @@ function Shell({ children }: { children: ReactNode }) {
         ))}
         <button onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen}><Ellipsis size={18} />More</button>
       </nav>
+
       {connectOpen && <ConnectDialog key={endpoint} />}
-      {deleteTarget && (
-        <ConfirmDialog
-          title={`Delete ${deleteTarget.name}?`}
-          description="This permanently removes the session, its saved routes, messages, traces, and consent audit."
-          confirmLabel="Delete session"
-          danger
-          pending={deletePending}
-          error={deleteError}
-          onConfirm={() => void confirmDeleteSession()}
-          onClose={() => { if (!deletePending) setDeleteTarget(null); }}
-        />
-      )}
+
       <Toaster
         position="bottom-right"
         toastOptions={{
           style: {
-            fontFamily: "var(--font-sans)",
+            fontFamily: "var(--sans)",
             borderRadius: "var(--radius-menu)",
             border: "1px solid var(--rule)",
             boxShadow: "var(--shadow-menu)",

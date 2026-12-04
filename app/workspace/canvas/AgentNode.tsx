@@ -4,7 +4,7 @@ import { Handle, NodeToolbar, Position, type NodeProps } from "@xyflow/react";
 import { AlertCircle, FileJson, GitFork, Loader2, Play, SlidersHorizontal, Trash2 } from "lucide-react";
 import { memo } from "react";
 import type { Result } from "../model";
-import { AgentIcon } from "../ui";
+import { AgentIcon, toTitleCase } from "../ui";
 import { useCanvasInteraction, type FlowAgentNode } from "./types";
 
 function ResultPreview({ result }: { result: Result }) {
@@ -20,7 +20,7 @@ function ResultPreview({ result }: { result: Result }) {
           {"destination" in value ? ` → ${value.destination}` : ""}
         </span>
         <div className="row-between">
-          <strong>Departure delayed</strong>
+          <strong>Departure Delayed</strong>
           <span className="status status-warning">+{value.delayMinutes} min</span>
         </div>
       </div>
@@ -29,7 +29,7 @@ function ResultPreview({ result }: { result: Result }) {
   if (value && typeof value === "object" && "status" in value && "amount" in value && typeof value.amount === "number") {
     return (
       <div className="row-between claim-summary">
-        <strong>{value.status === "approved" ? "Claim approved" : "Claim decision"}</strong>
+        <strong>{value.status === "approved" ? "Claim Approved" : value.status === "settled" ? "Payout Settled" : "Claim Decision"}</strong>
         <span className="status status-success">
           {new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value.amount)}
         </span>
@@ -44,6 +44,25 @@ function ResultPreview({ result }: { result: Result }) {
       </div>
     );
   }
+  if (value && typeof value === "object" && "property" in value && "nightlyRate" in value) {
+    return (
+      <div className="flight-status">
+        <span className="mono">{String(value.property)}</span>
+        <div className="row-between">
+          <strong>Room Held</strong>
+          <span className="status status-success">${String(value.nightlyRate)}/nt</span>
+        </div>
+      </div>
+    );
+  }
+  if (value && typeof value === "object" && "etaMinutes" in value && "fareUsd" in value) {
+    return (
+      <div className="row-between">
+        <strong>Black Car · ETA {String(value.etaMinutes)} min</strong>
+        <span className="mono">${String(value.fareUsd)}</span>
+      </div>
+    );
+  }
   if (part.Format === "structured" && value && typeof value === "object") {
     const fields = Object.entries(value)
       .filter(([, item]) => typeof item === "string" || typeof item === "number")
@@ -53,7 +72,7 @@ function ResultPreview({ result }: { result: Result }) {
         <dl className="agent-fields">
           {fields.map(([name, item]) => (
             <div key={name}>
-              <dt>{name.replace(/([a-z])([A-Z])/g, "$1 $2")}</dt>
+              <dt>{toTitleCase(name.replace(/([a-z])([A-Z])/g, "$1 $2"))}</dt>
               <dd>{String(item)}</dd>
             </div>
           ))}
@@ -71,7 +90,6 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
   const failed = latestRun && ["failed", "delivery_unknown"].includes(latestRun.status);
   const shareableFormats = agent.formats.filter((format) => format !== "token");
   const canRoute = Boolean(result && result.parts[0]?.Format !== "token");
-  const transportShort = agent.transport === "WebSocket" ? "WS" : agent.transport;
 
   return (
     <>
@@ -80,7 +98,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
           type="button"
           className="node-tool-btn node-tool-play"
           aria-label={`Run ${agent.name}`}
-          title="Send request"
+          title="Send Request"
           onClick={() => onInspect(agent, "run")}
         >
           <Play size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -89,7 +107,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
           type="button"
           className="node-tool-btn"
           aria-label={`Configure ${agent.name}`}
-          title="Inspect & configure"
+          title="Inspect & Configure"
           onClick={() => onInspect(agent, "config")}
         >
           <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -99,7 +117,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
             type="button"
             className="node-tool-btn"
             aria-label={`Route result from ${agent.name}`}
-            title="Route result"
+            title="Route Result"
             onClick={() => onRoute(result)}
           >
             <GitFork size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -110,7 +128,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
           type="button"
           className="node-tool-btn node-tool-danger"
           aria-label={`Disconnect ${agent.name}`}
-          title="Disconnect agent"
+          title="Remove From Canvas"
           onClick={() => onDisconnect(agent)}
         >
           <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -125,9 +143,8 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
         }}
       >
         <div className="agent-card-head">
-          <AgentIcon size={17} />
+          <AgentIcon name={agent.name} size={18} />
           <h2>{agent.name}</h2>
-          <span className="node-transport mono">{transportShort}</span>
           {running ? (
             <Loader2 size={13} className="node-spinner" aria-label="Running request" />
           ) : (
@@ -160,7 +177,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
                   onClick={() => onViewResult(result)}
                 >
                   <FileJson size={14} aria-hidden="true" />
-                  <span className="artifact-row-label">{result.parts[0]?.Label ?? "View result"}</span>
+                  <span className="artifact-row-label">{toTitleCase(result.parts[0]?.Label ?? "View Result")}</span>
                 </button>
                 <button
                   type="button"

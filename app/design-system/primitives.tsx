@@ -3,8 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
-import { Blocks, Check, Copy, Search, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import { Blocks, Check, ChevronDown, Copy, Search, X, type LucideIcon } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 export type ButtonKind = "primary" | "secondary" | "quiet" | "danger" | "danger-quiet";
 export type ButtonSize = "default" | "small" | "large";
@@ -249,4 +249,135 @@ export function WorkspaceMark({ logoUrl }: { logoUrl?: string }) {
   return <span className="workspace-emblem" aria-hidden="true">
     {logoUrl ? <Image src={logoUrl} width={32} height={32} alt="" unoptimized /> : <Icon glyph={Blocks} size={15} />}
   </span>;
+}
+
+export type SelectOption = {
+  value: string;
+  label: string;
+  description?: string;
+};
+
+export function Select({
+  value,
+  onChange,
+  options,
+  placeholder = "Select…",
+  ariaLabel,
+  id,
+  disabled = false,
+  size = "default",
+  fullWidth = false,
+  align = "left",
+  className = "",
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder?: string;
+  ariaLabel?: string;
+  id?: string;
+  disabled?: boolean;
+  size?: "default" | "small";
+  fullWidth?: boolean;
+  align?: "left" | "right";
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
+  const selectedOption = options.find((opt) => opt.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setFocusedIndex((prev) => (prev + 1) % Math.max(1, options.length));
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setFocusedIndex((prev) => (prev <= 0 ? options.length - 1 : prev - 1));
+      } else if (event.key === "Enter" && focusedIndex >= 0 && options[focusedIndex]) {
+        event.preventDefault();
+        onChange(options[focusedIndex].value);
+        setOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, focusedIndex, options, onChange]);
+
+  return (
+    <div ref={containerRef} className={`ui-select${fullWidth ? " ui-select-full" : ""}${className ? ` ${className}` : ""}`}>
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={listboxId}
+        aria-haspopup="listbox"
+        aria-label={ariaLabel}
+        disabled={disabled}
+        className={`ui-select-trigger${open ? " ui-select-trigger-open" : ""}${size === "small" ? " ui-select-trigger-small" : ""}`}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) setFocusedIndex(Math.max(0, options.findIndex((o) => o.value === value)));
+        }}
+      >
+        <span className={`ui-select-trigger-label${!selectedOption || selectedOption.value === "" ? " ui-select-trigger-muted" : ""}`}>
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <ChevronDown size={14} strokeWidth={1.8} className="ui-select-chevron" aria-hidden="true" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            id={listboxId}
+            role="listbox"
+            className={`ui-select-popover${align === "right" ? " ui-select-popover-right" : ""}`}
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -3, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {options.map((opt, idx) => {
+              const isSelected = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`ui-select-option${isSelected ? " ui-select-option-selected" : ""}${idx === focusedIndex ? " ui-select-option-focused" : ""}`}
+                  onMouseEnter={() => setFocusedIndex(idx)}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="ui-select-option-copy">
+                    <span>{opt.label}</span>
+                    {opt.description && <small>{opt.description}</small>}
+                  </span>
+                  {isSelected && <Check size={13} strokeWidth={2.1} className="ui-select-check" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 }

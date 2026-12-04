@@ -4,7 +4,7 @@ import { ArrowUpRight, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from "lucide-
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, Field, FormatTag, IconButton, SearchInput } from "../design-system/primitives";
+import { Button, ConfirmDialog, Field, FormatTag, IconButton, SearchInput, Select } from "../design-system/primitives";
 import { type Agent, type Format } from "./model";
 import { useWorkspace } from "./state";
 import { AgentIcon, CopyButton, Empty, Modal } from "./ui";
@@ -80,19 +80,29 @@ export function Directory() {
       <div className="content-split">
         <div>
           <div className="filter-bar">
-            <SearchInput label="Search agents" placeholder="Search agents" value={query} onChange={setQuery} />
-            <select aria-label="Source" value={source} onChange={(event) => setSource(event.target.value)}>
-              <option value="">Source</option>
-              <option>Demo</option>
-              <option>Studio</option>
-              <option>External</option>
-            </select>
-            <select aria-label="Transport" value={transport} onChange={(event) => setTransport(event.target.value)}>
-              <option value="">Transport</option>
-              <option>HTTPS</option>
-              <option>WebSocket</option>
-              <option>AMQP</option>
-            </select>
+            <SearchInput label="Search agents" placeholder="Search agents" value={query} onChange={setQuery} className="grow" />
+            <Select
+              ariaLabel="Source"
+              value={source}
+              onChange={setSource}
+              options={[
+                { value: "", label: "All Sources" },
+                { value: "Demo", label: "Demo" },
+                { value: "Studio", label: "Studio" },
+                { value: "External", label: "External" },
+              ]}
+            />
+            <Select
+              ariaLabel="Transport"
+              value={transport}
+              onChange={setTransport}
+              options={[
+                { value: "", label: "All Transports" },
+                { value: "HTTPS", label: "HTTPS" },
+                { value: "WebSocket", label: "WebSocket" },
+                { value: "AMQP", label: "AMQP" },
+              ]}
+            />
           </div>
           {filtered.length ? (
             <div className="table-wrap directory-table">
@@ -103,7 +113,7 @@ export function Directory() {
                     <tr key={item.id} className={agent?.id === item.id ? "selected-row" : ""}>
                       <td>
                         <button className="table-item" type="button" onClick={() => setSelected(item.id)}>
-                          <AgentIcon />
+                          <AgentIcon name={item.name} size={18} />
                           <span><strong>{item.name}</strong><small>{item.description}</small></span>
                         </button>
                       </td>
@@ -128,7 +138,7 @@ export function Directory() {
 
         {agent && (
           <aside className="panel directory-profile">
-            <h2 className="agent-inline"><AgentIcon size={24} />{agent.name}</h2>
+            <h2 className="agent-inline"><AgentIcon name={agent.name} size={22} />{agent.name}</h2>
             {description && <p className="muted">{/[.!?]$/.test(description) ? description : `${description}.`}</p>}
             <div className="field-label">
               Endpoint

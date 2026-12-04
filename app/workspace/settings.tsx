@@ -6,26 +6,42 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { authClient } from "@/utils/auth-client";
-import { Button, ConfirmDialog, Field, StatusBadge, WorkspaceMark } from "../design-system/primitives";
+import { Button, ConfirmDialog, Field, Select, WorkspaceMark } from "../design-system/primitives";
 import { LegacyImport } from "./legacy-import";
-import { type Profile, type WorkspaceSummary } from "./model";
+import { type ConsentPolicies, type ConsentPolicyMode, type Profile, type WorkspaceSummary } from "./model";
 import { useWorkspace } from "./state";
 import { Modal } from "./ui";
 
-const policies = [
-  ["Cross-agent transfer", "Artifacts routed from one connected agent to another"],
-  ["Precise location", "GPS coordinates and route geometry"],
-  ["Local media or files", "Images, audio, PDFs, and other local attachments"],
-  ["Identity card", "Your display name, organization, and contact email"],
+const policies: { key: keyof ConsentPolicies; title: string; detail: string }[] = [
+  { key: "transfer", title: "Cross-Agent Transfer", detail: "Artifacts routed from one connected agent to another" },
+  { key: "location", title: "Precise Location", detail: "GPS coordinates and route geometry" },
+  { key: "binary", title: "Local Media Or Files", detail: "Images, audio, PDFs, and other local attachments" },
+  { key: "identity", title: "Identity Card", detail: "Your display name, organization, and contact email" },
+];
+
+const policyOptions: { value: ConsentPolicyMode; label: string; description: string }[] = [
+  { value: "ask", label: "Ask Every Time", description: "Prompt for explicit review before sending" },
+  { value: "allow", label: "Allow Automatically", description: "Permit without a manual confirmation step" },
+  { value: "deny", label: "Block", description: "Prevent agents from receiving this data type" },
 ];
 
 export function WorkspaceSettings() {
   const router = useRouter();
-  const { workspace, user, perform } = useWorkspace();
+  const { workspace, user, command, perform } = useWorkspace();
   const [tab, setTab] = useState<"identity" | "consent" | "workspace">("identity");
   const [credential, setCredential] = useState<string | null>(null);
   const grants = workspace.sessions.flatMap((session) => session.grants.map((grant) => ({ session, grant })));
   const activeSpace = workspace.spaces.find(({ id }) => id === workspace.id);
+
+  async function updatePolicy(key: keyof ConsentPolicies, mode: ConsentPolicyMode) {
+    const next: ConsentPolicies = { ...workspace.policies, [key]: mode };
+    try {
+      await command({ type: "workspace.policies", policies: next });
+      toast.success("Consent rule updated");
+    } catch {
+      /* error toasted */
+    }
+  }
 
   async function signOut() {
     const result = await authClient.signOut();
@@ -93,12 +109,21 @@ export function WorkspaceSettings() {
           <>
             <div className="panel-stack">
               <section className="panel">
-                <h2>Ask Before Sending</h2>
+                <h2>Data Sharing Rules</h2>
+                <p className="muted" style={{ marginTop: 4 }}>Enforced across every request and cross-agent transfer in this workspace.</p>
                 <ul className="line-list">
-                  {policies.map(([title, detail]) => (
-                    <li key={title}>
+                  {policies.map(({ key, title, detail }) => (
+                    <li key={key}>
                       <span><strong>{title}</strong><small>{detail}</small></span>
-                      <StatusBadge>Ask Every Time</StatusBadge>
+                      <Select
+                        ariaLabel={`${title} policy`}
+                        size="small"
+                        align="right"
+                        disabled={workspace.guest}
+                        value={workspace.policies[key]}
+                        options={policyOptions}
+                        onChange={(next) => void updatePolicy(key, next as ConsentPolicyMode)}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -207,10 +232,17 @@ function WorkspaceTab({ space, canDelete }: { space: WorkspaceSummary; canDelete
                 <input required maxLength={80} value={name} disabled={space.role !== "owner"} onChange={(event) => setName(event.target.value)} />
               </Field>
               <Field label="Type">
-                <select value={kind} disabled={space.role !== "owner"} onChange={(event) => setKind(event.target.value as WorkspaceSummary["kind"])}>
-                  <option value="personal">Personal</option>
-                  <option value="organization">Organization</option>
-                </select>
+                <Select
+                  ariaLabel="Workspace type"
+                  fullWidth
+                  value={kind}
+                  disabled={space.role !== "owner"}
+                  options={[
+                    { value: "personal", label: "Personal" },
+                    { value: "organization", label: "Organization" },
+                  ]}
+                  onChange={(next) => setKind(next as WorkspaceSummary["kind"])}
+                />
               </Field>
             </div>
             <Field label="Description">

@@ -5,12 +5,12 @@ import { ArrowRight, ExternalLink, KeyRound, Loader2, RefreshCw, Send, Trash2, X
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button, Field, FormatTag, IconButton, StatusBadge } from "../../design-system/primitives";
+import { Button, Field, FormatTag, IconButton, Select, StatusBadge } from "../../design-system/primitives";
 import { waitForRun } from "../api";
 import { fileMessage, RenderPart } from "../artifacts";
 import { formatTime, plainText, type Agent, type Envelope, type Format, type Result } from "../model";
 import { useWorkspace } from "../state";
-import { AgentIcon, Code, CopyButton } from "../ui";
+import { AgentIcon, Code, CopyButton, toTitleCase } from "../ui";
 
 export type InspectorTab = "run" | "results" | "config" | "packets";
 
@@ -65,10 +65,9 @@ export function NodeInspectorDrawer({
     >
       <header className="node-drawer-header">
         <div className="agent-inline grow">
-          <AgentIcon size={20} />
+          <AgentIcon name={agent.name} size={20} />
           <div className="node-drawer-title">
             <h2>{agent.name}</h2>
-            <span className="mono muted">{agent.transport} · {agent.source}</span>
           </div>
         </div>
         <IconButton size="small" onClick={onClose} aria-label="Close inspector"><X /></IconButton>
@@ -205,7 +204,16 @@ function RunComposer({ agent, onResult }: { agent: Agent; onResult: () => void }
     } catch {}
   }, [session.id, agent.id, format, body]);
 
-  const sensitive = Boolean(file || format === "location" || format === "binary" || shareIdentity);
+  const policies = workspace.policies;
+  const blockedReason =
+    (shareIdentity && policies.identity === "deny" && "Identity sharing is blocked in Settings → Consent Rules.") ||
+    (format === "location" && policies.location === "deny" && "Sharing location is blocked in Settings → Consent Rules.") ||
+    ((format === "binary" || Boolean(file)) && policies.binary === "deny" && "Sharing files is blocked in Settings → Consent Rules.") ||
+    "";
+  const sensitive =
+    (shareIdentity && policies.identity === "ask") ||
+    (format === "location" && policies.location === "ask") ||
+    ((format === "binary" || Boolean(file)) && policies.binary === "ask");
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -262,9 +270,13 @@ function RunComposer({ agent, onResult }: { agent: Agent; onResult: () => void }
   return (
     <form className="stack-form" onSubmit={send}>
       <Field label="Format">
-        <select value={format} onChange={(event) => { setFormat(event.target.value as Format); setConfirmed(false); }}>
-          {shareable.map((entry) => <option key={entry}>{entry}</option>)}
-        </select>
+        <Select
+          ariaLabel="Message format"
+          value={format}
+          fullWidth
+          options={shareable.map((entry) => ({ value: entry, label: toTitleCase(entry) }))}
+          onChange={(next) => { setFormat(next as Format); setConfirmed(false); }}
+        />
       </Field>
       {format !== "binary" && (
         <Field label="Message">
@@ -298,10 +310,11 @@ function RunComposer({ agent, onResult }: { agent: Agent; onResult: () => void }
           <span>Confirm sharing {shareIdentity ? `${workspace.profile.name}, ${workspace.profile.organization}, ${workspace.profile.email}` : "this attachment or location"} with {agent.name}</span>
         </label>
       )}
+      {blockedReason && <p className="form-error" role="alert">{blockedReason}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
         {pending && <Button onClick={cancelRun}>Cancel</Button>}
-        <Button type="submit" kind="primary" disabled={pending}>
+        <Button type="submit" kind="primary" disabled={pending || Boolean(blockedReason)}>
           {pending ? <><Loader2 size={14} className="node-spinner" /> Waiting…</> : <><Send size={14} /> Send Request</>}
         </Button>
       </div>
@@ -331,14 +344,17 @@ function ResultsPane({ results, onRoute, onRun }: { results: Result[]; onRoute: 
   return (
     <div className="stack-form">
       {results.length > 1 && (
-        <Field label="Response history">
-          <select value={selectedIndex} onChange={(event) => { setSelectedIndex(Number(event.target.value)); setPartIndex(0); }}>
-            {results.map((item, idx) => (
-              <option key={item.id} value={idx}>
-                {idx === 0 ? "Latest — " : `#${results.length - idx} — `}{item.parts[0]?.Label ?? item.parts[0]?.Format}
-              </option>
-            ))}
-          </select>
+        <Field label="Response History">
+          <Select
+            ariaLabel="Response history"
+            value={String(selectedIndex)}
+            fullWidth
+            options={results.map((item, idx) => ({
+              value: String(idx),
+              label: `${idx === 0 ? "Latest — " : `#${results.length - idx} — `}${toTitleCase(item.parts[0]?.Label ?? item.parts[0]?.Format ?? "Result")}`,
+            }))}
+            onChange={(next) => { setSelectedIndex(Number(next)); setPartIndex(0); }}
+          />
         </Field>
       )}
 

@@ -30,7 +30,7 @@ export function SpatialExchange() {
   const entered = useInView(region, { once: true, amount: 0.16 });
   const reducedMotion = useReducedMotion();
 
-  return <section ref={region} className="landing-exchange" aria-labelledby="exchange-title">
+  return <section ref={region} id="exchange" className="landing-exchange" aria-labelledby="exchange-title">
     <FadeContent className="exchange-title" initialOpacity={0.64} duration={640}>
       <h2 id="exchange-title"><span className="exchange-title-accent">One Thread</span> Across Every Boundary</h2>
     </FadeContent>
