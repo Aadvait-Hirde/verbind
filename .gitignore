@@ -44,3 +44,6 @@ next-env.d.ts
 !.env.example
 /models/
 /.verbind/
+
+# Local Pencil documents and their original design assets
+/design/source/

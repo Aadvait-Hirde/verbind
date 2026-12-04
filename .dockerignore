@@ -6,3 +6,5 @@ models
 .verbind
 *.tsbuildinfo
 .DS_Store
+
+design/source

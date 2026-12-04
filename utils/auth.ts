@@ -6,6 +6,7 @@ import { db } from "../db";
 import { getEmailDelivery, getSocialProviders } from "./auth-config";
 
 const emailDelivery = getEmailDelivery();
+const transporter = emailDelivery && nodemailer.createTransport(emailDelivery.url);
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -17,12 +18,12 @@ export const auth = betterAuth({
   },
   socialProviders: getSocialProviders(),
   trustedOrigins: process.env.APPLE_CLIENT_ID ? ["https://appleid.apple.com"] : [],
-  plugins: emailDelivery
+  plugins: emailDelivery && transporter
     ? [
         magicLink({
           storeToken: "hashed",
           async sendMagicLink({ email, url }) {
-            await nodemailer.createTransport(emailDelivery.url).sendMail({
+            await transporter.sendMail({
               from: emailDelivery.from,
               to: email,
               subject: "Your Verbind sign-in link",

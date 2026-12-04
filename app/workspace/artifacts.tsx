@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileText, MapPin } from "lucide-react";
+import { ArrowUpRight, Download, FileText, MapPin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type DisplayPart, type Result } from "./model";
 import { Code, CopyButton, Modal } from "./ui";
@@ -18,32 +18,38 @@ export async function fileMessage(file: Blob, mime: string, label: string) {
 
 const artifactUrl = (id: string) => `/api/v1/artifacts/${id}`;
 
-function PdfPreview({ url, name }: { url: string; name: string }) {
-  const [preview, setPreview] = useState("");
+function PdfPreview({ url, name, size }: { url: string; name: string; size: number }) {
+  const [preview, setPreview] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
     void fetch(`${url}?text`, { signal: controller.signal }).then(async (response) => {
       if (!response.ok) throw new Error("Preview unavailable");
       const { text } = await response.json() as { text: string };
-      setPreview(text || "The PDF has no extractable text.");
-    }).catch(() => { if (!controller.signal.aborted) setPreview("The text preview is unavailable. Open the original PDF."); });
+      setPreview(text.trim() || "This PDF has no text preview.");
+    }).catch(() => { if (!controller.signal.aborted) setPreview("The preview is unavailable. You can open the PDF directly."); });
     return () => controller.abort();
   }, [url]);
-  return <div className="claim-document"><h3>{name}</h3>
-    <p className="result-text">{preview || "Preparing PDF preview…"}</p>
-    <a href={url} className="button button-small" target="_blank" rel="noopener noreferrer">Open original PDF</a>
-  </div>;
+  return <article className="document-attachment" aria-label={name}>
+    <header className="document-meta"><span className="document-icon"><FileText size={19} aria-hidden="true" /></span>
+      <div><h3>{name}</h3><span>PDF · {Math.max(1, Math.ceil(size / 1024))} KB</span></div>
+    </header>
+    <p className="document-excerpt" aria-busy={preview === undefined}>{preview ?? "Preparing preview…"}</p>
+    <footer className="document-actions">
+      <a href={url} className="button button-small" target="_blank" rel="noopener noreferrer">Open PDF <ArrowUpRight aria-hidden="true" /></a>
+      <a href={`${url}?download`} className="button button-small button-quiet" aria-label={`Download ${name}`}><Download aria-hidden="true" /> Download</a>
+    </footer>
+  </article>;
 }
 
 export function RenderPart({ part }: { part: DisplayPart }) {
   if (part.artifact) {
     const { id, mime, name, size } = part.artifact;
     const url = artifactUrl(id);
+    if (mime === "application/pdf") return <PdfPreview key={id} url={url} name={name} size={size} />;
     return <div className="artifact-preview">
       {mime.startsWith("image/") && <picture><img className="artifact-image" src={url} alt={name} /></picture>}
       {mime.startsWith("audio/") && <audio controls src={url} aria-label={name} />}
-      {mime === "application/pdf" && <PdfPreview key={url} url={url} name={name} />}
-      <div className="row-between artifact-link"><span><FileText size={16} /> {name} · {Math.ceil(size / 1024)} KB</span><a className="button button-small" href={`${url}?download`}><Download /> Download</a></div>
+      <div className="attachment-row"><span><FileText size={16} aria-hidden="true" /> {name} · {Math.ceil(size / 1024)} KB</span><a className="button button-small" href={`${url}?download`}><Download aria-hidden="true" /> Download</a></div>
     </div>;
   }
   if (part.Format === "token") return <p className="value-block">[redacted token]</p>;

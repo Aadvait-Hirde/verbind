@@ -1,8 +1,10 @@
 "use client";
 
 import { Braces, FileText, Globe, Plus, UploadCloud, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { applyMappings } from "@/lib/verbind/mapping";
+import { FileDrop } from "../design-system/file-drop";
+import { Button, Field } from "../design-system/primitives";
 import { uploadReference } from "./api";
 import { envelopeSchema, plainText, type Deployment, type Format, type Mapping, type StudioDraft } from "./model";
 import { useWorkspace } from "./state";
@@ -37,6 +39,8 @@ function StudioForm({ initial, kind, onSaved }: { initial?: Deployment; kind: De
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const uploadPending = useRef(false);
   const mappings = draft.mappings ?? [];
 
   function edit(patch: Partial<StudioDraft>) {
@@ -46,17 +50,29 @@ function StudioForm({ initial, kind, onSaved }: { initial?: Deployment; kind: De
     setError("");
   }
 
-  async function readFile(file?: File) {
-    if (!file) return;
-    setBusy(true);
+  async function addReferences(files: File[]) {
+    if (!files.length || busy || uploadPending.current || workspace.guest) return;
+    if (files.length + (draft.referenceIds?.length ?? 0) > 10) {
+      setError("A draft can have up to 10 reference files.");
+      return;
+    }
+    if (files.some((file) => !["application/pdf", "text/plain"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      setError("Choose PDF or plain text files up to 5 MiB each.");
+      return;
+    }
+    uploadPending.current = true;
+    setUploading(true);
+    setError("");
     try {
-      const uploaded = await uploadReference(file);
-      setReferenceNames((current) => ({ ...current, [uploaded.id]: uploaded.name }));
-      setDraft((current) => ({ ...current, referenceIds: [...(current.referenceIds ?? []), uploaded.id] }));
-      setDirty(true);
-      setStatus("");
+      for (const file of files) {
+        const uploaded = await uploadReference(file);
+        setReferenceNames((current) => ({ ...current, [uploaded.id]: uploaded.name }));
+        setDraft((current) => ({ ...current, referenceIds: [...(current.referenceIds ?? []), uploaded.id] }));
+        setDirty(true);
+        setStatus("");
+      }
     } catch (problem) { setError(problem instanceof Error ? problem.message : "The reference could not be uploaded."); }
-    finally { setBusy(false); }
+    finally { uploadPending.current = false; setUploading(false); }
   }
 
   async function save() {
@@ -126,17 +142,18 @@ function StudioForm({ initial, kind, onSaved }: { initial?: Deployment; kind: De
     <form className="panel stack-form studio-form" onSubmit={action}>
       <h2>{hosted ? "Agent Configuration" : "Gateway Configuration"}</h2>
       <div className="form-columns">
-        <label className="field-label">{hosted ? "Agent Name" : "Gateway name"}<input required maxLength={120} value={draft.name} onChange={(event) => edit({ name: event.target.value })} /></label>
-        {hosted ? <label className="field-label">Model<select value={draft.provider} onChange={(event) => edit({ provider: event.target.value as StudioDraft["provider"] })}><option>SmolLM2</option><option>Qwen2.5</option></select></label>
-          : <label className="field-label">HTTP method<select value={draft.method} onChange={(event) => edit({ method: event.target.value as StudioDraft["method"] })}><option>POST</option><option>GET</option><option>PUT</option><option>PATCH</option></select></label>}
+        <Field label={hosted ? "Agent name" : "Gateway name"}><input required maxLength={120} value={draft.name} onChange={(event) => edit({ name: event.target.value })} /></Field>
+        {hosted ? <Field label="Model"><select value={draft.provider} onChange={(event) => edit({ provider: event.target.value as StudioDraft["provider"] })}><option>SmolLM2</option><option>Qwen2.5</option></select></Field>
+          : <Field label="HTTP method"><select value={draft.method} onChange={(event) => edit({ method: event.target.value as StudioDraft["method"] })}><option>POST</option><option>GET</option><option>PUT</option><option>PATCH</option></select></Field>}
       </div>
       {hosted ? <>
-        <label className="field-label">System Instructions<textarea required rows={4} value={draft.instructions ?? ""} onChange={(event) => edit({ instructions: event.target.value })} /></label>
-        <label className="field-label">Reference Data<input type="file" accept="text/plain,application/pdf" disabled={busy || workspace.guest} onChange={(event) => {
-          void readFile(event.target.files?.[0]);
-          event.target.value = "";
-        }} /></label>
-        <ul className="line-list">{draft.referenceIds?.map((id) => <li key={id}><span><FileText size={14} /> {referenceNames[id] ?? `Reference ${id.slice(0, 8)}`}</span><button type="button" className="button button-small" onClick={() => edit({ referenceIds: draft.referenceIds?.filter((item) => item !== id) })}>Remove</button></li>)}</ul>
+        <Field label="System instructions"><textarea required rows={4} value={draft.instructions ?? ""} onChange={(event) => edit({ instructions: event.target.value })} /></Field>
+        <FileDrop label="Reference data" hint="PDF or plain text · up to 5 MiB each" accept="text/plain,application/pdf,.txt,.pdf" multiple
+          disabled={busy || workspace.guest || (draft.referenceIds?.length ?? 0) >= 10} busy={uploading} onFiles={(files) => void addReferences(files)} />
+        {Boolean(draft.referenceIds?.length) && <ul className="line-list studio-reference-list" aria-label="Attached reference files">{draft.referenceIds?.map((id) => <li key={id}>
+          <span><FileText size={15} aria-hidden="true" />{referenceNames[id] ?? initial?.referenceFiles?.find((file) => file.id === id)?.name ?? `Reference ${id.slice(0, 8)}`}</span>
+          <Button size="small" disabled={busy || uploading} onClick={() => edit({ referenceIds: draft.referenceIds?.filter((item) => item !== id) })}>Remove</Button>
+        </li>)}</ul>}
         <label className="field-label">Output JSON Schema (optional)<textarea rows={3} value={schema} onChange={(event) => { setSchema(event.target.value); setDirty(true); }} /></label>
       </> : <>
         <label className="field-label">Target Webhook URL<input type="url" required value={draft.target ?? ""} onChange={(event) => edit({ target: event.target.value })} /></label>
@@ -159,9 +176,9 @@ function StudioForm({ initial, kind, onSaved }: { initial?: Deployment; kind: De
       {token && <section className="info-block"><strong>Endpoint token · shown once</strong><Code value={token} /><CopyButton value={token} label="Copy token" /></section>}
       <div className="dialog-actions">
         {!hosted && <button className="button" type="button" onClick={mappingPreview}><Braces /> Preview Mapping</button>}
-        <button className="button" value="save" disabled={busy || workspace.guest}>Save Draft</button>
-        <button className="button" value="test" disabled={busy || workspace.guest}>{busy ? "Running…" : "Run Live Test"}</button>
-        <button className="button button-primary" value="publish" disabled={busy || dirty || !saved?.tested || workspace.guest}><UploadCloud /> Publish</button>
+        <Button type="submit" value="save" disabled={busy || uploading || workspace.guest}>Save Draft</Button>
+        <Button type="submit" value="test" disabled={busy || uploading || workspace.guest}>{busy ? "Running…" : "Run Live Test"}</Button>
+        <Button type="submit" kind="primary" value="publish" disabled={busy || uploading || dirty || !saved?.tested || workspace.guest}><UploadCloud /> Publish</Button>
       </div>
     </form>
     <aside className="panel aside-note studio-preview"><h2><Globe size={22} />{draft.name || kind}</h2>

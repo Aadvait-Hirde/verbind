@@ -8,10 +8,12 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function client() {
   const cookies = new Map();
+  let workspaceId;
+  const workspaceHeader = () => workspaceId ? { "X-Verbind-Workspace": workspaceId } : {};
   async function request(path, body, expected = [200, 202]) {
     const response = await fetch(new URL(path, app), {
       method: body === undefined ? "GET" : "POST", redirect: "manual",
-      headers: { Origin: new URL(app).origin, ...(body ? { "Content-Type": "application/json" } : {}), Cookie: [...cookies.values()].join("; ") },
+      headers: { ...workspaceHeader(), Origin: new URL(app).origin, ...(body ? { "Content-Type": "application/json" } : {}), Cookie: [...cookies.values()].join("; ") },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     for (const cookie of response.headers.getSetCookie()) {
@@ -25,11 +27,12 @@ function client() {
   }
   return {
     request,
+    selectWorkspace(id) { workspaceId = id; },
     async upload(document, name) {
       const form = new FormData();
       form.set("file", document, name);
       const response = await fetch(new URL("/api/v1/artifacts", app), { method: "POST", body: form,
-        headers: { Origin: new URL(app).origin, Cookie: [...cookies.values()].join("; ") } });
+        headers: { ...workspaceHeader(), Origin: new URL(app).origin, Cookie: [...cookies.values()].join("; ") } });
       const result = await response.json();
       assert.equal(response.status, 200, JSON.stringify(result));
       return result;
@@ -75,6 +78,17 @@ const route = { type: "route.create", sessionId: first.sessionId, sourceId: firs
 await guest.command({ ...route, format: "binary" }, [422]);
 await guest.command(route);
 await guest.command(route, [409]);
+const routed = (await guest.snapshot(first.sessionId)).sessions[0];
+const arrangement = { type: "canvas.layout", sessionId: first.sessionId, revision: routed.graphRevision,
+  positions: routed.nodes.map(({ endpointId }, index) => ({ endpointId, x: 280 * index, y: 36 })) };
+await other.command(arrangement, [404]);
+await guest.command(arrangement);
+await guest.command(arrangement, [409]);
+const arranged = (await guest.snapshot(first.sessionId)).sessions[0];
+for (const position of arrangement.positions) {
+  const saved = arranged.nodes.find(({ endpointId }) => endpointId === position.endpointId);
+  assert.deepEqual({ endpointId: saved?.endpointId, x: saved?.x, y: saved?.y }, position);
+}
 const second = await guest.command({ type: "demo", commandId: randomUUID() });
 const fresh = await guest.result(second.sessionId, second.runId);
 let approved;
@@ -115,6 +129,37 @@ const account = client();
 await account.request("/api/auth/sign-up/email", { name: "Isolated smoke runner", email: `smoke-${randomUUID()}@example.com`, password: "Disposable-test-password!123" });
 const ws = await account.snapshot();
 assert.ok(ws.id);
+const workspaceSetup = { type: "workspace.configure", mode: "initial", commandId: randomUUID(), name: "Personal test space", kind: "personal", description: "Initial onboarding" };
+assert.equal((await account.command(workspaceSetup)).workspaceId, ws.id);
+const logo = { mime: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j/WQAAAAASUVORK5CYII=" };
+const newSpace = { ...workspaceSetup, mode: "new", kind: "organization", commandId: randomUUID(), name: "Smoke organization", logo };
+const { workspaceId } = await account.command(newSpace);
+assert.equal((await account.command(newSpace)).workspaceId, workspaceId);
+account.selectWorkspace(workspaceId);
+const organization = await account.snapshot();
+assert.equal(organization.spaces.length, 2);
+assert.notEqual(organization.activeId, ws.activeId);
+await account.request(`/api/v1/workspace?session=${ws.activeId}`, undefined, [404]);
+const organizationProfile = organization.spaces.find(({ id }) => id === workspaceId);
+assert.equal(organizationProfile.kind, "organization");
+assert.equal(organizationProfile.role, "owner");
+const uploadedLogo = await account.request(organizationProfile.logoUrl);
+assert.equal(await uploadedLogo.response.arrayBuffer().then((bytes) => Buffer.from(bytes).toString("base64")), logo.data);
+await other.request(organizationProfile.logoUrl, undefined, [404]);
+await account.command({ ...workspaceSetup, mode: "edit", kind: "organization", name: "Renamed organization", logo: null });
+assert.equal((await account.snapshot()).spaces.find(({ id }) => id === workspaceId).name, "Renamed organization");
+await account.request(organizationProfile.logoUrl, undefined, [404]);
+const disposableSession = organization.activeId;
+await account.command({ type: "session.end", sessionId: disposableSession });
+const replacement = (await account.command({ type: "session.delete", sessionId: disposableSession })).sessionId;
+assert.notEqual(replacement, disposableSession);
+await account.request(`/api/v1/workspace?session=${disposableSession}`, undefined, [404]);
+assert.deepEqual((await account.snapshot()).sessions.map(({ id }) => id), [replacement]);
+account.selectWorkspace(ws.id);
+assert.equal((await account.snapshot()).activeId, ws.activeId);
+await account.command({ type: "session.delete", sessionId: replacement }, [404]);
+console.log("PASS personal workspace setup, organization membership, isolated sessions, logo access and removal");
+console.log("PASS session deletion, workspace authorization, and empty-workspace replacement");
 const reference = await account.upload(new Blob(["A delayed flight traveler can visit the service desk for a meal voucher."], { type: "text/plain" }), "travel-reference.txt");
 assert.equal(reference.name, "travel-reference.txt");
 await other.request(`/api/v1/artifacts/${reference.id}`, undefined, [404]);

@@ -1,6 +1,10 @@
 FROM docker.io/library/node:24.13.0-bookworm-slim
 
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv && rm -rf /var/lib/apt/lists/*
+COPY runtime/requirements.txt /tmp/verbind-nlip-requirements.txt
+RUN python3 -m venv /opt/verbind-nlip && /opt/verbind-nlip/bin/pip install --no-cache-dir --require-hashes -r /tmp/verbind-nlip-requirements.txt
+ENV VERBIND_NLIP_PYTHON=/opt/verbind-nlip/bin/python
 RUN npm install --global pnpm@11.1.2
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile

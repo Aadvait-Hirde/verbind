@@ -16,6 +16,7 @@ import { expireRecords } from "../lib/verbind/retention";
 import { runtimeMetrics } from "../lib/verbind/metrics";
 import { gatewayQueue, modelQueue, queue, queueName } from "../lib/verbind/queue";
 import { processRun } from "../lib/verbind/runs";
+import { checkNlipSdk, closeSdk, sdkEnvelope } from "../lib/verbind/sdk";
 import { currentRelease, executeRevision } from "../lib/verbind/studio";
 import { startAmqpFixture, transitResponse } from "./transit";
 
@@ -69,8 +70,9 @@ async function studioTest(request: IncomingMessage) {
   const [revision] = await db.select().from(studioRevisions).where(and(eq(studioRevisions.projectId, project.id), eq(studioRevisions.version, parsed.data.revision)));
   required(revision);
   let references: string[] = [];
-  const output = validateEnvelope(await executeRevision(project, revision.config, validateEnvelope(parsed.data.envelope),
-    AbortSignal.timeout(75_000), (context) => { references = context; }));
+  const signal = AbortSignal.timeout(75_000);
+  const envelope = await sdkEnvelope(parsed.data.envelope, signal);
+  const output = await sdkEnvelope(await executeRevision(project, revision.config, envelope, signal, (context) => { references = context; }), signal);
   await db.update(studioRevisions).set({ testedAt: new Date() }).where(and(eq(studioRevisions.projectId, project.id), eq(studioRevisions.version, revision.version)));
   return { output, references };
 }
@@ -107,13 +109,14 @@ async function publicEndpoint(request: IncomingMessage, slug: string) {
   await takeQuota(`studio-public:${authorized.id}`, 40);
   const { project, revision } = await currentRelease(authorized.id);
   if (request.method === "GET") return { name: project.name, formats: revision.config.formats, protocol: "ECMA-430", transport: "ECMA-431" };
-  const envelope = validateEnvelope(await input(request));
+  const signal = AbortSignal.timeout(75_000);
+  const envelope = await sdkEnvelope(await input(request), signal);
   if (inferenceSlots >= 8) throw new AppError(429, "The endpoint runtime is busy.");
   inferenceSlots++;
   try {
-    const output = validateEnvelope(await executeRevision(project, revision.config, envelope, AbortSignal.timeout(75_000)));
+    const output = await executeRevision(project, revision.config, envelope, signal);
     const tokens = envelope.Submessages?.filter(({ Format }) => Format === "token") ?? [];
-    return tokens.length ? { ...output, Submessages: [...(output.Submessages ?? []), ...tokens] } : output;
+    return await sdkEnvelope(tokens.length ? { ...output, Submessages: [...(output.Submessages ?? []), ...tokens] } : output, signal);
   } finally { inferenceSlots--; }
 }
 
@@ -161,6 +164,7 @@ server.on("upgrade", (request, socket, head) => {
 });
 
 async function main() {
+  await checkNlipSdk();
   const boss = await queue();
   await boss.work<{ runId: string }>(queueName, { localConcurrency: 2, batchSize: 8, pollingIntervalSeconds: 0.5 }, async (jobs) => {
     await Promise.all(jobs.map((job) => processRun(job.data.runId)));
@@ -186,6 +190,7 @@ async function main() {
     server.close();
     for (const socket of sockets.clients) socket.terminate();
     void boss.stop({ graceful: true, timeout: 8000 }).finally(async () => {
+      closeSdk();
       const { closeDatabase } = await import("../db");
       await closeDatabase();
       process.exit(0);
@@ -194,4 +199,4 @@ async function main() {
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
 }
-void main().catch((error) => { console.error(error); process.exitCode = 1; });
+void main().catch((error) => { closeSdk(); console.error(error); process.exitCode = 1; });

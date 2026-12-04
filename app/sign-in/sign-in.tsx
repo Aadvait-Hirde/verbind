@@ -13,10 +13,12 @@ const providerNames = { google: "Google", apple: "Apple", microsoft: "Microsoft"
 export function SignIn({
   providers = [],
   emailEnabled = false,
+  localInboxUrl,
   signInFailed = false,
 }: {
   providers?: SocialProvider[];
   emailEnabled?: boolean;
+  localInboxUrl?: string;
   signInFailed?: boolean;
 }) {
   const [email, setEmail] = useState("");
@@ -38,7 +40,7 @@ export function SignIn({
       const result = await authClient.signIn.magicLink({
         email: email.trim(),
         callbackURL: "/workspace",
-        newUserCallbackURL: "/demo",
+        newUserCallbackURL: "/onboarding",
         errorCallbackURL: "/sign-in",
       });
       if (result.error) throw new Error();
@@ -58,7 +60,7 @@ export function SignIn({
       const result = await authClient.signIn.social({
         provider,
         callbackURL: "/workspace",
-        newUserCallbackURL: "/demo",
+        newUserCallbackURL: "/onboarding",
         errorCallbackURL: "/sign-in",
       });
       if (result.error) throw new Error();
@@ -78,17 +80,22 @@ export function SignIn({
           <PublicMenu />
         </header>
         <div className="auth-form">
-          <h1 id="auth-title">{sent ? "Check your inbox" : "Sign in"}</h1>
+          <h1 id="auth-title">{sent ? (localInboxUrl ? "Check Mailpit" : "Check your inbox") : "Sign in"}</h1>
           <form onSubmit={sendLink} key={sent ? "sent" : "email"}>
             {sent ? (
-              <p className="auth-message">We sent a sign-in link to <strong>{email.trim()}</strong>. Open the link on this device to continue.</p>
+              localInboxUrl ? (
+                <>
+                  <p className="auth-message">The sign-in link for <strong>{email.trim()}</strong> is in the local Mailpit inbox.</p>
+                  <a className="button button-primary button-wide" href={localInboxUrl} target="_blank" rel="noreferrer">Open Mailpit <ArrowUpRight /></a>
+                </>
+              ) : <p className="auth-message">We sent a sign-in link to <strong>{email.trim()}</strong>. Open the link on this device to continue.</p>
             ) : (
               <label className="field-label">
                 Email
                 <span className="field-icon"><Mail size={17} /><input type="email" autoComplete="email" required placeholder="you@company.com" value={email} onChange={(event) => setEmail(event.target.value)} /></span>
               </label>
             )}
-            <button className="button button-primary button-wide" disabled={pending}>
+            <button className={`button button-wide${sent && localInboxUrl ? "" : " button-primary"}`} disabled={pending}>
               {!sent && <ArrowRight />}
               {pending ? "Sending…" : sent ? "Resend Link" : "Send Sign-In Link"}
             </button>

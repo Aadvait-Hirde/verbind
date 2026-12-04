@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { authClient } from "@/utils/auth-client";
 import { emptySession, emptyWorkspace, type Command, type Workspace } from "./model";
-import { ApiError, getSnapshot, selectedSessionKey, sendCommand } from "./api";
+import { ApiError, getSnapshot, rememberWorkspace, selectedSessionKey, selectedWorkspaceKey, sendCommand } from "./api";
 
 function useWorkspaceController() {
   const [workspace, setWorkspace] = useState<Workspace>(emptyWorkspace);
@@ -45,6 +45,11 @@ function useWorkspaceController() {
           partial = false;
           continue;
         }
+        if (problem instanceof ApiError && problem.status === 404 && sessionStorage.getItem(selectedWorkspaceKey)) {
+          rememberWorkspace();
+          partial = false;
+          continue;
+        }
         setSyncError(problem instanceof Error ? problem.message : "The workspace is unavailable.");
         setLoading(false);
         return;
@@ -63,7 +68,7 @@ function useWorkspaceController() {
     // account signed in or out in this tab, so the remembered session no longer applies.
     if (seenUser.current !== undefined && seenUser.current !== userId) {
       selection.current = "";
-      window.sessionStorage.removeItem(selectedSessionKey);
+      rememberWorkspace();
       void refresh();
     }
     seenUser.current = userId;
@@ -82,6 +87,14 @@ function useWorkspaceController() {
     setError("");
     try {
       const result = await sendCommand(value);
+      if (result.workspaceId && result.workspaceId !== latest.current.id) {
+        rememberWorkspace(result.workspaceId);
+        selection.current = "";
+      }
+      if (value.type === "session.delete" && selection.current === value.sessionId) {
+        selection.current = "";
+        sessionStorage.removeItem(selectedSessionKey);
+      }
       if (result.sessionId) sessionStorage.setItem(selectedSessionKey, result.sessionId);
       await refresh(result.sessionId);
       return result;
@@ -97,11 +110,18 @@ function useWorkspaceController() {
     sessionStorage.setItem(selectedSessionKey, id);
     void refresh(id);
   }
+  function selectWorkspace(id: string) {
+    if (id === latest.current.id) return;
+    rememberWorkspace(id);
+    selection.current = "";
+    setLoading(true);
+    void refresh();
+  }
 
   return {
-    workspace, session, user: authSession?.user, loading, error: error || syncError,
+    workspace, session, user: authSession?.user, loading, authPending, error: error || syncError,
     clearError: () => { setError(""); setSyncError(""); }, command, perform,
-    selectSession, createSession: () => perform({ type: "session.create" }),
+    selectSession, selectWorkspace, createSession: () => perform({ type: "session.create" }),
     addAgent: (id: string) => command({ type: "agent.connect", sessionId: session.id, endpointId: id }),
     capturePaused: session.capturePaused,
     toggleCapture: () => perform({ type: "capture.set", sessionId: session.id, paused: !session.capturePaused }),

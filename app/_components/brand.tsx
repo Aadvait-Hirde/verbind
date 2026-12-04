@@ -1,17 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
 
-const whiteLogo = "/logos/vb-iwm-w-t.png";
-const blackLogo = "/logos/vb-iwm-b-t.png";
+const brandAssets = "/brand";
+export const partnerAssets = "/partners";
 
 export function Brand({ light = false }: { light?: boolean }) {
   return (
     <Link href="/" aria-label="Verbind home" className="brand">
       <Image
-        src={light ? whiteLogo : blackLogo}
-        width={2106}
-        height={747}
+        src={`${brandAssets}/logo-lockup-${light ? "white" : "black"}.png`}
+        width={1524}
+        height={406}
         alt=""
+        loading="eager"
         unoptimized
       />
     </Link>
@@ -26,8 +27,7 @@ export function BrandImage({
   className?: string;
 }) {
   return (
-    <span className={`brand-crop brand-crop-${type} ${className ?? ""}`} aria-hidden="true">
-      <Image src={whiteLogo} width={2106} height={747} alt="" unoptimized />
-    </span>
+    <Image src={`${brandAssets}/logo-${type}-white.png`} width={type === "mark" ? 353 : 1034}
+      height={type === "mark" ? 406 : 145} className={className} alt="" unoptimized />
   );
 }

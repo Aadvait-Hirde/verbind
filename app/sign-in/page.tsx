@@ -14,5 +14,6 @@ async function SignInWithProviders({ searchParams }: Pick<PageProps<"/sign-in">,
   await connection();
   const { error } = await searchParams;
   const providers = Object.keys(getSocialProviders()) as SocialProvider[];
-  return <SignIn providers={providers} emailEnabled={Boolean(getEmailDelivery())} signInFailed={Boolean(error)} />;
+  const email = getEmailDelivery();
+  return <SignIn providers={providers} emailEnabled={Boolean(email)} localInboxUrl={email?.localInboxUrl} signInFailed={Boolean(error)} />;
 }

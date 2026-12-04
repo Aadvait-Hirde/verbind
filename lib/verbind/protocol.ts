@@ -15,7 +15,7 @@ export function mapParts(envelope: Envelope, transform: (part: Message) => Messa
 }
 
 export function validateEnvelope(input: unknown): Envelope {
-  const value = envelopeSchema.safeParse(input);
+  const value = envelopeSchema.safeParse(readEnvelopeFields(input));
   if (!value.success) throw new AppError(422, "The response did not match the NLIP envelope schema.");
   return mapParts(value.data, (part) => {
     if (part.Format !== "binary") return part;
@@ -25,6 +25,22 @@ export function validateEnvelope(input: unknown): Envelope {
     }
     return part;
   });
+}
+
+const envelopeFields = new Map(Object.entries({
+  format: "Format", subformat: "Subformat", content: "Content", label: "Label", messagetype: "MessageType", submessages: "Submessages",
+}));
+
+function readEnvelopeFields(input: unknown, primary = true): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const fields: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(input)) {
+    const field = envelopeFields.get(key.toLowerCase());
+    if (!field || (!primary && (field === "Submessages" || field === "MessageType"))) continue;
+    if (Object.hasOwn(fields, field)) throw new AppError(422, "The NLIP envelope has duplicate field names.");
+    fields[field] = field === "Submessages" && Array.isArray(value) ? value.map((part) => readEnvelopeFields(part, false)) : value;
+  }
+  return fields;
 }
 
 export function scrubEnvelope(input: Envelope, secrets: string[] = []) {

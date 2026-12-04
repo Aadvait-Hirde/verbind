@@ -13,7 +13,7 @@ Browser  <->  Next.js workspace API  <->  PostgreSQL / pg-boss
 
 ## Workspaces and execution
 
-Each authenticated account owns a private workspace. Each demo guest gets a separate expiring workspace. An endpoint describes a reachable peer, while a session connection carries its binding state and encrypted conversation tokens. Canvas positions and ports are separate from messages and runs. The database is authoritative for workspace data.
+Authenticated accounts can own personal and organization workspaces. Each demo guest gets a separate expiring workspace. An endpoint describes a reachable peer, while a session connection carries its binding state and encrypted conversation tokens. Canvas positions and ports are separate from messages and runs. Drag and arrange save positions as a revision-checked batch. Workspace owners can delete sessions once in-flight sends have settled. The database is authoritative for workspace data.
 
 The workspace API accepts typed commands at /api/v1/workspace. Its GET route serves snapshots, session sequence cursors, and paginated event and packet history. Artifact requests require scoped authorization. Studio publishes immutable release revisions behind stable token-protected URLs. The public NLIP route on the runtime is /e/<slug>/nlip.
 
@@ -22,6 +22,7 @@ Queued sends and approval records commit together in Postgres. A send is idempot
 ## Data and protocol boundaries
 
 - Envelopes use ECMA-430 casing and formats. HTTPS uses JSON, WebSockets support CBOR and JSON text fallback, and the self-hosted worker supports AMQP 1.0 JSON and native sequence messages.
+- A persistent Python worker uses the official NLIP SDK to validate the message model at runtime boundaries. The TypeScript runtime owns binding codecs, transport policy, and consent. Only the runtime container needs Python.
 - Directory capabilities come from imported metadata, a tested publication, or a response at the configured URL. Baseline text is available when richer capabilities are unknown. Operators running multiple AMQP workers provision a unique reply queue per runtime with VERBIND_AMQP_REPLY_ADDRESS.
 - Hosted egress requires public DNS resolution, pinned connections, approved TLS ports, verified certificates, and bounded exchange sizes. The self-hosted allowlist is exact to scheme, host, and port.
 - Trace exports redact credentials, token contents, raw binary bytes, and sensitive headers. Packet payloads and ordinary artifact bytes expire after 30 days. Published references remain available while a revision references them. Guest workspaces expire after two hours.

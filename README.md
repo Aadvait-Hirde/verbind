@@ -11,7 +11,7 @@ sh scripts/init-local.sh
 podman compose up --build
 ~~~
 
-Open [Verbind](http://localhost:3000) and choose **Explore the demo**. The [Mailpit inbox](http://localhost:8025) receives local sign-in links. The demo uses synthetic records and real network exchanges. The claims service generates the decision PDF on demand.
+Open [Verbind](http://localhost:3000) and choose **Explore the demo**. Local sign-in links arrive in the [Mailpit inbox](http://localhost:8025), which you can open from the sign-in confirmation screen. Set `AUTH_MAILPIT_URL` if you publish Mailpit on a different local port. The demo uses synthetic records and real network exchanges. The claims service generates the decision PDF on demand.
 
 The init service applies Drizzle migrations and creates the artifact bucket. The web and runtime processes start after initialization. For a separate Compose project, pass the configuration file to Compose with --env-file and set VERBIND_ENV_FILE to its absolute path.
 
@@ -44,12 +44,22 @@ pnpm dev
 ~~~
 
 ~~~sh
+uv venv .verbind/nlip-sdk
+uv pip sync --require-hashes --python .verbind/nlip-sdk/bin/python runtime/requirements.txt
 pnpm run runtime
 ~~~
 
-Next.js loads .env. Export the same variables before running the runtime outside Compose. VERBIND_ARTIFACT_DIR is available for a single-host development stack with a shared local filesystem.
+The runtime uses the official Python NLIP SDK for message decoding and normalization. The container installs the same pinned requirements. For a custom Python environment set `VERBIND_NLIP_PYTHON` to its interpreter path.
+
+The development runtime and Next.js load the same `.env*` files. In production, provide runtime variables in the process environment. Set `VERBIND_ARTIFACT_DIR` for a single host with shared local storage.
+
+For a host-run travel demo, use the local fixture URLs `http://127.0.0.1:8091/airline/nlip` and `http://127.0.0.1:8091/claims`, with `http://127.0.0.1:8091` in `VERBIND_PRIVATE_ORIGINS` and `VERBIND_SELF_HOSTED=1`. Start the Python fixture with `pnpm demo:travel` and the queue worker with `pnpm run runtime`.
 
 The existing Supabase instance can still supply Postgres through your SSH tunnel. Review migrations against an isolated database before applying them to a shared instance. The schema preserves the existing Better Auth tables and adds workspace tables alongside them.
+
+## Send sign-in email through a relay
+
+Set `AUTH_RELAY_SMTP_URL` and `AUTH_RELAY_EMAIL_FROM` to use your authorized provider and verified sender for real delivery. Use `smtps://` for implicit TLS or `smtp://` for required STARTTLS. Keep the credentials in your deployment secrets or an ignored local env file. `pnpm smtp:verify` checks the SMTP connection and credentials without sending a message.
 
 ## Publish an endpoint
 

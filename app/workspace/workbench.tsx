@@ -1,20 +1,15 @@
 "use client";
 
-import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, useNodesState, type Connection, type Edge, type Node, type NodeProps } from "@xyflow/react";
-import { ArrowRight, Ellipsis, FileJson, Info, Plus, Send, Shield } from "lucide-react";
+import { ArrowRight, Ellipsis, Plus, Shield } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AgentCanvas, type Action } from "./canvas";
 import { fileMessage, RenderPart, ResultViewer } from "./artifacts";
 import { waitForRun } from "./api";
 import { useOlderRecords } from "./history";
-import { formatSchema, formatTime, plainText, type Agent, type Envelope, type Format, type Proposal, type Result, type WorkspaceSession } from "./model";
+import { formatTime, plainText, type Agent, type Envelope, type Format, type Proposal, type Result } from "./model";
 import { useWorkspace } from "./state";
 import { AgentIcon, Code, Empty, Modal, Status } from "./ui";
-
-type Action = { type: "agent" | "request"; agent: Agent } | { type: "result"; result: Result } |
-  { type: "transfer"; result: Result; position: number } | { type: "suggestion"; proposal: Proposal };
-type AgentNode = Node<{ agent: Agent; result?: Result; action: (value: Action) => void }, "agent">;
-const nodeTypes = { agent: AgentCard };
 
 export function WorkbenchTabs({ current }: { current: "canvas" | "activity" | "wire" }) {
   return <nav className="tabs" aria-label="Workbench view">
@@ -22,160 +17,6 @@ export function WorkbenchTabs({ current }: { current: "canvas" | "activity" | "w
     <Link href="/workspace/activity" aria-current={current === "activity" ? "page" : undefined}>Activity</Link>
     <Link href="/workspace/wire" aria-current={current === "wire" ? "page" : undefined}>Wire Inspector</Link>
   </nav>;
-}
-
-function ResultSummary({ result }: { result: Result }) {
-  const part = result.parts[0];
-  const value = part.Content;
-  if (value && typeof value === "object" && "flight" in value && "delayMinutes" in value && typeof value.delayMinutes === "number") {
-    return <div className="flight-status"><span className="mono">{String(value.flight)}{"origin" in value ? ` · ${value.origin}` : ""}{"destination" in value ? ` → ${value.destination}` : ""}</span>
-      <div className="row-between"><strong>Departure delayed</strong><span className="status status-warning">+{value.delayMinutes} min</span></div></div>;
-  }
-  if (value && typeof value === "object" && "status" in value && "amount" in value && typeof value.amount === "number") {
-    return <div className="row-between claim-summary"><strong>{value.status === "approved" ? "Claim approved" : "Claim decision"}</strong>
-      <span className="status status-success">{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value.amount)}</span></div>;
-  }
-  if (value && typeof value === "object" && "travelMinutes" in value && "origin" in value && "destination" in value) {
-    return <div className="row-between"><strong>{String(value.origin)} → {String(value.destination)}</strong><span className="mono">{String(value.travelMinutes)} min</span></div>;
-  }
-  if (part.Format === "structured" && value && typeof value === "object") {
-    const fields = Object.entries(value).filter(([, item]) => typeof item === "string" || typeof item === "number").slice(0, 4);
-    return <dl className="agent-fields">{fields.map(([name, item]) => <div key={name}><dt>{name.replace(/([a-z])([A-Z])/g, "$1 $2")}</dt><dd>{String(item)}</dd></div>)}</dl>;
-  }
-  return typeof value === "string" ? <p className="agent-snippet">{value}</p> : null;
-}
-
-function AgentCard({ data }: NodeProps<AgentNode>) {
-  const { agent, result, action } = data;
-  return <article className="agent-card flow-card">
-    <div className="agent-card-head"><AgentIcon /><h2>{agent.name}</h2><span className={`connection-dot${agent.status !== "connected" ? " ready-dot" : ""}`} title={agent.status ?? "Ready"} />
-      <div className="agent-card-options">
-        <button type="button" className="icon-button nodrag" aria-label={`${agent.name} capabilities`} onClick={() => action({ type: "agent", agent })}><Info /></button>
-        <button type="button" className="icon-button nodrag" aria-label={`Send to ${agent.name}`} onClick={() => action({ type: "request", agent })}><Send /></button>
-      </div>
-    </div>
-    {result ? <>
-      <ResultSummary result={result} />
-      <div className="artifact-row row-between">
-        <button className="table-item nodrag" onClick={() => action({ type: "result", result })}><FileJson size={15} /> {result.parts[0]?.Label ?? "View result"}</button>
-        <button className="button button-small nodrag" disabled={result.parts[0]?.Format === "token"} onClick={() => action({ type: "transfer", result, position: 0 })}>Route</button>
-      </div>
-    </> : <p className="muted">{agent.description}</p>}
-    <div className="flow-ports">{agent.formats.filter((format) => format !== "token").map((format) => (
-      <div className="flow-port" key={format}>
-        <Handle id={format} position={Position.Left} type="target" title={`Receive ${format}`} />
-        <span>{format}</span>
-        <Handle id={format} position={Position.Right} type="source" title={`Send ${format}`} />
-      </div>
-    ))}</div>
-  </article>;
-}
-
-function AgentCanvas({ session, action }: { session: WorkspaceSession; action: (value: Action) => void }) {
-  const { perform } = useWorkspace();
-  const [list, setList] = useState(false);
-  const [focusedEdge, setFocusedEdge] = useState("");
-  const [createRoute, setCreateRoute] = useState(false);
-  const moving = useRef("");
-  const [nodes, setNodes, onNodesChange] = useNodesState<AgentNode>([]);
-  const graph = useMemo(() => session.agents.map((agent, index): AgentNode => {
-    const position = session.nodes.find(({ endpointId }) => endpointId === agent.id) ?? { x: index * 360, y: 50 };
-    return { id: agent.id, type: "agent", position: { x: position.x, y: position.y },
-      data: { agent, result: session.results.find(({ endpointId }) => endpointId === agent.id), action } };
-  }), [session.agents, session.nodes, session.results, action]);
-
-  useEffect(() => {
-    setNodes((current) => graph.map((node) => {
-      const old = current.find(({ id }) => id === node.id);
-      return old && moving.current === node.id ? { ...node, position: old.position, dragging: true } : node;
-    }));
-  }, [graph, setNodes]);
-
-  const edges = session.edges.map((edge): Edge => {
-    const proposal = session.proposals.find(({ edgeId }) => edgeId === edge.id);
-    return { id: edge.id, source: edge.sourceId, target: edge.destinationId, sourceHandle: edge.format,
-      targetHandle: edge.format, label: proposal ? `${edge.format} · ${proposal.status.replaceAll("_", " ")}` : edge.format,
-      animated: proposal?.status === "sending", style: { stroke: focusedEdge === edge.id ? "#5534d8" : "#8476ad", strokeDasharray: proposal?.status === "delivered" ? undefined : "5 3" } };
-  });
-
-  function connect(value: Connection) {
-    const format = formatSchema.safeParse(value.sourceHandle);
-    if (!format.success || value.sourceHandle !== value.targetHandle || value.source === value.target) return;
-    perform({ type: "route.create", sessionId: session.id, sourceId: value.source, destinationId: value.target, format: format.data, revision: session.graphRevision });
-  }
-
-  return <>
-    <div className="canvas-controls">
-      {session.agents.length > 1 && <button className="button button-small" onClick={() => setCreateRoute(true)}>Add Route</button>}
-      <button className="button button-small canvas-mode" aria-pressed={list} onClick={() => setList(!list)}>{list ? "Show canvas" : "Show list"}</button>
-      {focusedEdge && session.edges.some(({ id }) => id === focusedEdge) && <button className="button button-small" onClick={() => {
-        perform({ type: "route.remove", sessionId: session.id, edgeId: focusedEdge, revision: session.graphRevision }); setFocusedEdge("");
-      }}>Remove selected route</button>}
-    </div>
-    {!list && <div className="flow-canvas" aria-label="Agent canvas">
-      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onConnect={connect}
-        fitView={!session.viewport} defaultViewport={session.viewport} minZoom={0.25} maxZoom={2} onlyRenderVisibleElements={nodes.length > 40} deleteKeyCode={null}
-        isValidConnection={(value) => value.source !== value.target && value.sourceHandle !== null && value.sourceHandle === value.targetHandle}
-        onMoveEnd={(event, viewport) => { if (event) perform({ type: "canvas.viewport", sessionId: session.id, viewport }); }}
-        onNodeDragStart={(_, node) => { moving.current = node.id; }}
-        onNodeDragStop={(_, node) => { moving.current = ""; perform({ type: "node.move", sessionId: session.id, endpointId: node.id,
-          x: node.position.x, y: node.position.y, revision: session.graphRevision }); }}
-        onEdgeClick={(_, edge) => setFocusedEdge(edge.id)} onPaneClick={() => setFocusedEdge("")}>
-        <Background variant={BackgroundVariant.Dots} gap={17} color="#d1cadd" />
-        <Controls showInteractive={false} />
-      </ReactFlow>
-    </div>}
-    {createRoute && <RouteForm session={session} close={() => setCreateRoute(false)} />}
-    <div className={`agent-list${list ? " agent-list-visible" : ""}`}>
-      {graph.map(({ id, data }) => <article key={id} className="agent-card">
-        <div className="agent-card-head"><AgentIcon /><h2>{data.agent.name}</h2></div>
-        {data.result && <ResultSummary result={data.result} />}
-        <div className="card-actions"><button className="button button-small" onClick={() => action({ type: "agent", agent: data.agent })}>Capabilities</button>
-          <button className="button button-small" onClick={() => action({ type: "request", agent: data.agent })}>Send</button>
-          {data.result && <button className="button button-small" onClick={() => action({ type: "result", result: data.result! })}>View result</button>}
-        </div>
-      </article>)}
-    </div>
-  </>;
-}
-
-function RouteForm({ session, close }: { session: WorkspaceSession; close: () => void }) {
-  const { command } = useWorkspace();
-  const [sourceId, setSourceId] = useState(session.agents[0]?.id ?? "");
-  const [destinationId, setDestinationId] = useState(session.agents[1]?.id ?? "");
-  const [selected, setSelected] = useState<Format>();
-  const [error, setError] = useState("");
-  const [pending, setPending] = useState(false);
-  const source = session.agents.find(({ id }) => id === sourceId);
-  const destination = session.agents.find(({ id }) => id === destinationId);
-  const compatible = source?.formats.filter((format) => format !== "token" && destination?.formats.includes(format)) ?? [];
-  const format = selected && compatible.includes(selected) ? selected : compatible[0];
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (!format) return;
-    setPending(true);
-    setError("");
-    try {
-      await command({ type: "route.create", sessionId: session.id, sourceId, destinationId, format, revision: session.graphRevision }, { quiet: true });
-      close();
-    } catch (problem) { setError(problem instanceof Error ? problem.message : "The route could not be saved."); }
-    finally { setPending(false); }
-  }
-  return <Modal title="Add Route" description="Matching results will appear as suggested transfers." onClose={close}>
-    <form className="stack-form" onSubmit={save}>
-      <label className="field-label">From<select value={sourceId} onChange={(event) => { setSourceId(event.target.value); if (event.target.value === destinationId) setDestinationId(session.agents.find(({ id }) => id !== event.target.value)?.id ?? ""); }}>
-        {session.agents.map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
-      </select></label>
-      <label className="field-label">To<select value={destinationId} onChange={(event) => setDestinationId(event.target.value)}>
-        {session.agents.filter(({ id }) => id !== sourceId).map((agent) => <option value={agent.id} key={agent.id}>{agent.name}</option>)}
-      </select></label>
-      <label className="field-label">Format<select value={format ?? ""} onChange={(event) => setSelected(event.target.value as Format)} disabled={!compatible.length}>
-        {compatible.length ? compatible.map((entry) => <option key={entry}>{entry}</option>) : <option value="">No matching ports</option>}
-      </select></label>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button className="button button-primary" disabled={pending || !format}>Save Route</button></div>
-    </form>
-  </Modal>;
 }
 
 export function Workbench({ activity = false }: { activity?: boolean }) {

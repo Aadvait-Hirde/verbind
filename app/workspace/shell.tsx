@@ -9,6 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { authClient } from "@/utils/auth-client";
 import { Brand } from "../_components/brand";
+import { WorkspaceMark } from "../design-system/primitives";
 import { ConnectDialog } from "./connect";
 import { WorkspaceProvider, useWorkspace } from "./state";
 
@@ -29,12 +30,13 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, workspace, session, selectSession, createSession, connectOpen, setConnectOpen, setEndpointDraft, loading, error, clearError } = useWorkspace();
+  const { user, workspace, session, selectSession, selectWorkspace, createSession, connectOpen, setConnectOpen, setEndpointDraft, loading, error, clearError } = useWorkspace();
   const [menuOpen, setMenuOpen] = useState(false);
   const [endpoint, setEndpoint] = useState("");
   const displayName = workspace.profile.name || user?.name || "Guest";
   const initials = displayName.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
-  const workspaceName = session.demo ? "Travel Ops" : "Workspace";
+  const activeWorkspace = workspace.spaces.find(({ id }) => id === workspace.id);
+  const workspaceName = workspace.guest ? "Travel Ops" : activeWorkspace?.name ?? "Workspace";
 
   useEffect(() => {
     if (loading || pathname !== "/workspace" || window.location.hash !== "#connect") return;
@@ -80,12 +82,26 @@ function Shell({ children }: { children: ReactNode }) {
 
   const selector = (
     <details className="workspace-selector">
-      <summary><span className="workspace-emblem"><Blocks size={15} /></span>{workspaceName}<ChevronsUpDown size={14} /></summary>
+      <summary><WorkspaceMark logoUrl={activeWorkspace?.logoUrl} /><span className="workspace-switcher-name">{workspaceName}</span><ChevronsUpDown size={14} aria-hidden="true" /></summary>
       <div className="menu-popover">
-        {workspace.sessions.map((item) => <button key={item.id} aria-current={item.id === session.id ? "true" : undefined} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); selectSession(item.id); router.push("/workspace"); }}>{item.name}</button>)}
-        {!workspace.id ? <Link href="/sign-in">Sign in</Link>
-          : workspace.guest ? <Link href="/demo">Restart travel demo</Link>
-          : <button onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); createSession(); router.push("/workspace"); }}>New Session</button>}
+        {user && <>
+          <span className="menu-section-label">Workspaces</span>
+          {workspace.spaces.map((item) => <button key={item.id} className="workspace-option" aria-current={item.id === workspace.id ? "true" : undefined} onClick={(event) => {
+            event.currentTarget.closest("details")?.removeAttribute("open"); selectWorkspace(item.id); router.push("/workspace");
+          }}><WorkspaceMark logoUrl={item.logoUrl} /><span>{item.name}</span></button>)}
+          <Link href="/onboarding/new">Create workspace</Link>
+          {activeWorkspace?.role === "owner" && <Link href={activeWorkspace.configured ? "/onboarding/manage" : "/onboarding"}>
+            {activeWorkspace.configured ? "Workspace settings" : "Set up workspace"}
+          </Link>}
+        </>}
+        {workspace.id && <>
+          <span className="menu-section-label">Sessions</span>
+          {workspace.sessions.map((item) => <button key={item.id} aria-current={item.id === session.id ? "true" : undefined} onClick={(event) => {
+            event.currentTarget.closest("details")?.removeAttribute("open"); selectSession(item.id); router.push("/workspace");
+          }}>{item.name}</button>)}
+        </>}
+        {!workspace.id ? <Link href="/sign-in">Sign in</Link> : workspace.guest ? <Link href="/demo">Restart travel demo</Link>
+          : <button onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); createSession(); router.push("/workspace"); }}>New session</button>}
       </div>
     </details>
   );
@@ -120,9 +136,7 @@ function Shell({ children }: { children: ReactNode }) {
         </header>
         <main className="workspace-content">
           {error && <div className="workspace-toast" role="alert">{error}<button className="button button-small" onClick={clearError}>Dismiss</button></div>}
-          {loading ? <p role="status">Loading workspace…</p> : workspace.id ? children : (
-            <div className="empty-state"><h1>Open workspace</h1><p>Sign in to connect agents, or start the travel demo.</p><span className="empty-actions"><Link href="/sign-in" className="button button-primary">Sign in</Link><Link href="/demo" className="button">Try the travel demo</Link></span></div>
-          )}
+          {children}
         </main>
       </div>
       <nav className="bottom-nav" aria-label="Mobile workspace">

@@ -1,29 +1,13 @@
 @import "tailwindcss";
+@import "./design-system/tokens.css";
+@import "./design-system/controls.css";
 @import "./marketing.css";
 @import "./workspace/workspace.css";
 
-:root {
-  color-scheme: light;
-  --paper: #f7f6f5;
-  --workbench: #fcfcfd;
-  --panel: #fff;
-  --field: #f9f9fb;
-  --ink: #202027;
-  --muted: #62616b;
-  --rule: #e7e7ec;
-  --selected: #eeecf4;
-  --accent: #5534d8;
-  --focus: #623ee4;
-  --success: #297048;
-  --warning: #8b4a17;
-  --danger: #a63142;
-  --sans: "Inter Variable", Inter, Arial, sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, monospace;
-}
-
 html { scroll-behavior: smooth; }
-body { min-height: 100dvh; margin: 0; background: var(--workbench); color: var(--ink); font-family: var(--sans); font-size: 14px; }
+body { min-height: 100dvh; margin: 0; background: var(--workbench); color: var(--ink); font-family: var(--sans); font-size: 14px; font-weight: var(--weight-body); }
 button, input, textarea, select { font: inherit; }
+strong, b { font-weight: var(--weight-emphasis); }
 button, select { cursor: pointer; }
 button:disabled { cursor: default; opacity: .58; }
 a { color: inherit; }
@@ -35,51 +19,13 @@ svg { flex-shrink: 0; }
 
 .brand { display: inline-flex; width: 128px; flex: none; align-items: center; }
 .brand img { width: 100%; height: auto; }
-/* Zero specificity: placement classes such as .hero-mark must win even though marketing.css is imported first. */
-:where(.brand-crop) { display: block; position: relative; overflow: hidden; }
-.brand-crop img { position: absolute; height: auto; max-width: none; }
-.brand-crop-mark { aspect-ratio: 108 / 117; }
-.brand-crop-mark img { width: 518.5%; inset: -37.6% auto auto -42.6%; }
-.brand-crop-wordmark { aspect-ratio: 302 / 53; }
-.brand-crop-wordmark img { width: 185.4%; inset: -139.6% auto auto -63.6%; }
-.button, .icon-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 42px;
-  padding: 0 16px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--panel);
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 1.2;
-  text-align: center;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background-color 120ms, border-color 120ms;
-}
-.button svg, .icon-button svg { width: 16px; height: 16px; }
-.button:hover:not(:disabled), .icon-button:hover:not(:disabled) { background-color: var(--selected); }
-.button-primary { border-color: #24232a; background: #24232a; color: #fff; border-radius: 999px; }
-.button-primary:hover:not(:disabled) { background-color: #403650; border-color: #403650; }
-.button-white { color: #202027; background: #fff; border-color: #fff; border-radius: 999px; }
-.button-inverse { color: #fff; border-color: #ffffff4d; border-radius: 999px; background: transparent; }
-.button-inverse:hover:not(:disabled) { background-color: #ffffff16; }
-.button-quiet { border-color: transparent; background: transparent; }
-.button-small { min-height: 34px; padding: 0 11px; font-size: 13px; }
-.button-wide { width: 100%; }
-.icon-button { width: 42px; padding: 0; border-color: transparent; background: transparent; }
-.icon-button svg { width: 19px; height: 19px; }
-
 .grain { position: relative; isolation: isolate; }
-.grain::before { position: absolute; z-index: -1; inset: 0; background: radial-gradient(circle, #fff1 0.55px, transparent 0.8px) 0 0 / 4px 4px; pointer-events: none; content: ""; border-radius: inherit; }
+.grain::before { position: absolute; z-index: -1; inset: 0; background: url("/marketing/optical-grain.png") repeat; pointer-events: none; content: ""; border-radius: inherit; }
 .public-menu { position: relative; display: none; z-index: 5; }
-.public-menu nav, .menu-popover { position: absolute; top: calc(100% + 6px); right: 0; display: grid; min-width: 174px; padding: 5px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: 0 8px 24px #22163214; z-index: 5; }
+.public-menu nav, .menu-popover { position: absolute; top: calc(100% + 6px); right: 0; display: grid; min-width: 174px; padding: 5px; border: 1px solid var(--rule); border-radius: var(--radius-menu); background: var(--panel); color: var(--ink); box-shadow: var(--shadow-menu); z-index: 5; }
 .public-menu nav a, .menu-popover a, .menu-popover button { text-align: left; padding: 9px 12px; border-radius: 5px; text-decoration: none; white-space: nowrap; }
 .public-menu nav a:hover, .menu-popover a:hover, .menu-popover button:hover { background: var(--selected); }
-.menu-popover [aria-current="true"] { font-weight: 600; color: var(--accent); }
+.menu-popover [aria-current="true"] { font-weight: var(--weight-emphasis); color: var(--accent); }
 .public-menu-dark .icon-button { color: white; }
 .public-menu-dark .icon-button:hover { background: #ffffff17; }
 

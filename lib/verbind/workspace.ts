@@ -1,14 +1,14 @@
-import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../../db";
 import {
-  agentConnections, agentEndpoints, canvasEdges, canvasNodes, capabilitySnapshots, consentGrants, credentialVersions,
+  agentConnections, agentEndpoints, artifacts, canvasEdges, canvasNodes, capabilitySnapshots, consentGrants, credentialVersions,
   deploymentReleases, identityProfiles, nlipMessages, packetRecords, runs, sessionEvents,
-  studioProjects, studioRevisions, transferProposals, workSessions,
+  studioProjects, studioRevisions, transferProposals, workSessions, workspaceMembers, workspaces,
 } from "../../db/workspace";
 import { emptyProfile, emptySession, formatSchema, type Agent, type Command, type CommandResult, type Transport, type Workspace, type WorkspaceSession } from "./contracts";
 import { endpointUrl } from "./egress";
 import { AppError, required, runtimeFailure } from "./errors";
-import { saveCredential, type Actor, type Tx } from "./identity";
+import { listWorkspaces, saveCredential, type Actor, type Tx } from "./identity";
 import { packetOrder } from "./history";
 import { closeSocket } from "./protocol";
 import { createRun } from "./runs";
@@ -17,6 +17,7 @@ import { displayParts } from "./storage";
 import { projectView, studioCommand } from "./studio";
 import { decideTransfer, proposalView, requestProposal } from "./transfers";
 import { startDemo } from "./demo";
+import { configureWorkspace } from "./workspace-setup";
 
 const capabilityLifetime = 7 * 24 * 60 * 60 * 1000;
 const toTime = (date: Date) => date.toISOString();
@@ -35,7 +36,7 @@ function agentView(endpoint: typeof agentEndpoints.$inferSelect, capability?: ty
 }
 
 export async function workspaceSnapshot(actor: Actor, requested?: string | null): Promise<Workspace> {
-  const [sessions, endpoints, projects, profiles, credentials, activeGrants] = await Promise.all([
+  const [sessions, endpoints, projects, profiles, credentials, activeGrants, spaces] = await Promise.all([
     db.select().from(workSessions).where(eq(workSessions.workspaceId, actor.workspaceId)).orderBy(desc(workSessions.createdAt)).limit(100),
     db.select().from(agentEndpoints).where(eq(agentEndpoints.workspaceId, actor.workspaceId)).orderBy(desc(agentEndpoints.createdAt)).limit(100),
     db.select().from(studioProjects).where(and(eq(studioProjects.workspaceId, actor.workspaceId), sql`${studioProjects.slug} not like 'demo-%'`)).orderBy(desc(studioProjects.updatedAt)).limit(100),
@@ -46,6 +47,7 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
       .leftJoin(agentEndpoints, eq(agentEndpoints.id, consentGrants.destinationId))
       .where(and(eq(workSessions.workspaceId, actor.workspaceId), isNull(consentGrants.revokedAt)))
       .orderBy(desc(consentGrants.createdAt)).limit(200),
+    listWorkspaces(actor),
   ]);
   const grantsBySession = new Map<string, WorkspaceSession["grants"]>();
   for (const { sessionId, destination, ...grant } of activeGrants) {
@@ -68,12 +70,15 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
         db.select().from(studioRevisions).where(and(eq(studioRevisions.projectId, project.id), eq(studioRevisions.version, project.currentRevision))),
         db.select().from(deploymentReleases).where(eq(deploymentReleases.projectId, project.id)).orderBy(desc(deploymentReleases.number)).limit(25),
       ]);
-      return projectView(project, required(revision), releases);
+      const view = projectView(project, required(revision), releases);
+      const referenceFiles = view.referenceIds?.length ? await db.select({ id: artifacts.id, name: artifacts.name }).from(artifacts)
+        .where(and(eq(artifacts.workspaceId, actor.workspaceId), inArray(artifacts.id, view.referenceIds))) : undefined;
+      return { ...view, referenceFiles };
     })),
     selected ? sessionDetail(selected, capabilityByEndpoint) : Promise.resolve(undefined),
   ]);
   return { id: actor.workspaceId, activeId: selected?.id ?? "", profile: profiles[0] ?? emptyProfile, deployments,
-    guest: actor.guest, directory: directoryDetails, credentialUrls: credentials.map(({ endpointUrl }) => endpointUrl),
+    guest: actor.guest, directory: directoryDetails, credentialUrls: credentials.map(({ endpointUrl }) => endpointUrl), spaces,
     sessions: sessions.map((row) => row.id === selected?.id && detail ? detail : {
       ...emptySession(row.id, row.name), ended: row.ended, demo: row.demo, sequence: row.eventSequence,
       grants: grantsBySession.get(row.id) ?? [],
@@ -129,6 +134,7 @@ export async function connectEndpoint(tx: Tx, sessionId: string, endpoint: typeo
 }
 
 export async function executeCommand(actor: Actor, command: Command): Promise<CommandResult> {
+  if (command.type === "workspace.configure") return configureWorkspace(actor, command);
   if (command.type === "demo") return startDemo(actor, command.commandId);
   if (command.type === "run.create") return { runId: await createRun(actor, command) };
   if (command.type === "transfer.propose") return { proposal: await requestProposal(actor, command) };
@@ -150,6 +156,7 @@ export async function executeCommand(actor: Actor, command: Command): Promise<Co
     const [session] = await db.insert(workSessions).values({ workspaceId: actor.workspaceId, name: command.name ?? "New Session" }).returning();
     return { sessionId: session.id };
   }
+  if (command.type === "session.delete") return deleteSession(actor, command.sessionId);
   if (!("sessionId" in command)) throw new AppError(400, "Unsupported command.");
   const discovery = command.type === "agent.connect" && command.url && !actor.guest
     ? await discover(command.url, command.manifest?.address, command.manifest?.formats, command.manifest?.textFrames) : undefined;
@@ -214,6 +221,8 @@ export async function executeCommand(actor: Actor, command: Command): Promise<Co
         await connectedEndpoint(tx, session.id, command.endpointId);
         await tx.update(canvasNodes).set({ x: Math.round(command.x), y: Math.round(command.y) })
           .where(and(eq(canvasNodes.sessionId, session.id), eq(canvasNodes.endpointId, command.endpointId)));
+      } else if (command.type === "canvas.layout") {
+        await savePositions(tx, session.id, command.positions);
       } else if (command.type === "route.create") {
         if (command.sourceId === command.destinationId || command.format === "token") throw new AppError(422, "Choose two different agents and a shareable format.");
         await connectedEndpoint(tx, session.id, command.sourceId);
@@ -236,9 +245,44 @@ export async function executeCommand(actor: Actor, command: Command): Promise<Co
     await addEvent(tx, session.id, { type: command.type, title: ({
       "agent.connect": "Endpoint saved", "agent.disconnect": "Agent disconnected", "session.end": "Session ended",
       "capture.set": "Packet capture updated", "run.cancel": "Cancellation requested", "grant.revoke": "Session grant revoked",
-      "node.move": "Canvas position saved", "route.create": "Route created", "route.remove": "Route removed",
+      "node.move": "Canvas position saved", "canvas.layout": "Canvas positions saved", "route.create": "Route created", "route.remove": "Route removed",
     } as Record<string, string>)[command.type] ?? "Workspace changed" });
     return {};
+  });
+}
+
+async function savePositions(tx: Tx, sessionId: string, positions: { endpointId: string; x: number; y: number }[]) {
+  const ids = positions.map(({ endpointId }) => endpointId);
+  const connected = await tx.select({ id: agentConnections.endpointId }).from(agentConnections).where(and(
+    eq(agentConnections.sessionId, sessionId), inArray(agentConnections.endpointId, ids), ne(agentConnections.status, "disconnected"),
+  ));
+  if (connected.length !== positions.length) throw new AppError(409, "The agents on the canvas changed. Try again.");
+  const coordinate = (axis: "x" | "y") => sql`case ${canvasNodes.endpointId} ${sql.join(positions.map((position) =>
+    sql`when ${position.endpointId}::uuid then ${Math.round(position[axis])}::integer`), sql` `)} else ${canvasNodes[axis]} end`;
+  await tx.update(canvasNodes).set({ x: coordinate("x"), y: coordinate("y") }).where(and(
+    eq(canvasNodes.sessionId, sessionId), inArray(canvasNodes.endpointId, ids),
+  ));
+}
+
+async function deleteSession(actor: Actor, sessionId: string): Promise<CommandResult> {
+  return db.transaction(async (tx) => {
+    await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).for("update");
+    const session = await lockSession(tx, actor, sessionId, true);
+    if (!actor.guest) {
+      const [member] = await tx.select({ role: workspaceMembers.role }).from(workspaceMembers).where(and(
+        eq(workspaceMembers.workspaceId, actor.workspaceId), eq(workspaceMembers.userId, actor.id),
+      ));
+      if (member?.role !== "owner") throw new AppError(403, "Only a workspace owner can delete sessions.");
+    }
+    const [inFlight] = await tx.select({ id: runs.id }).from(runs).where(and(
+      eq(runs.sessionId, session.id), inArray(runs.status, ["sending", "cancelling"]),
+    )).limit(1);
+    if (inFlight) throw new AppError(409, "Wait for the in-flight request to finish or cancel before deleting this session.");
+    await tx.delete(workSessions).where(eq(workSessions.id, session.id));
+    let [next] = await tx.select({ id: workSessions.id }).from(workSessions).where(eq(workSessions.workspaceId, actor.workspaceId))
+      .orderBy(asc(workSessions.ended), desc(workSessions.createdAt)).limit(1);
+    if (!next && !actor.guest) [next] = await tx.insert(workSessions).values({ workspaceId: actor.workspaceId, name: "New Session" }).returning({ id: workSessions.id });
+    return { sessionId: next?.id };
   });
 }
 

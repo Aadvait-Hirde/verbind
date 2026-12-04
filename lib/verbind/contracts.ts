@@ -53,13 +53,20 @@ export type Profile = { name: string; organization: string; email: string };
 export type Mapping = { direction: "Request" | "Response"; source: string; destination: string };
 export type Deployment = {
   id: string; name: string; kind: "Hosted Agent" | "REST Gateway"; paused: boolean; formats: Format[]; updated: string;
-  provider?: string; instructions?: string; reference?: string; referenceIds?: string[]; method?: string; target?: string;
+  provider?: string; instructions?: string; reference?: string; referenceIds?: string[]; referenceFiles?: { id: string; name: string }[]; method?: string; target?: string;
   mappings?: Mapping[]; outputSchema?: Record<string, unknown>; slug?: string; url?: string; revision?: number;
   release?: number | null; tested?: boolean; releases?: { number: number; revision: number; createdAt: string }[];
 };
+export const workspaceKinds = ["personal", "organization"] as const;
+export type WorkspaceSummary = {
+  id: string; name: string; kind: typeof workspaceKinds[number]; description: string;
+  role: "owner" | "member"; configured: boolean; logoUrl?: string;
+};
+export const workspaceHeader = "X-Verbind-Workspace";
+export const workspaceLogoLimit = 1024 * 1024;
 export type Workspace = {
   id: string; activeId: string; sessions: WorkspaceSession[]; deployments: Deployment[]; profile: Profile;
-  directory: Agent[]; credentialUrls: string[]; guest: boolean;
+  directory: Agent[]; credentialUrls: string[]; guest: boolean; spaces: WorkspaceSummary[];
 };
 
 export const emptyProfile: Profile = { name: "", organization: "", email: "" };
@@ -70,7 +77,7 @@ export function emptySession(id = "", name = "New Session"): WorkspaceSession {
   };
 }
 export const emptyWorkspace: Workspace = {
-  id: "", activeId: "", sessions: [], deployments: [], profile: emptyProfile, directory: [], credentialUrls: [], guest: false,
+  id: "", activeId: "", sessions: [], deployments: [], profile: emptyProfile, directory: [], credentialUrls: [], guest: false, spaces: [],
 };
 
 export const plainText = (Content: string): Envelope => ({ Format: "text", Subformat: "English", Content });
@@ -93,8 +100,13 @@ export const studioDraftSchema = z.object({
 export type StudioDraft = z.infer<typeof studioDraftSchema>;
 export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("demo"), commandId: uuid }),
+  z.object({ type: z.literal("workspace.configure"), mode: z.enum(["initial", "new", "edit"]), commandId: uuid,
+    name: z.string().trim().min(1).max(80), kind: z.enum(workspaceKinds), description: z.string().trim().max(280),
+    logo: z.object({ mime: z.enum(["image/png", "image/jpeg", "image/webp"]), data: z.base64().max(Math.ceil(workspaceLogoLimit / 3) * 4) }).nullable().optional(),
+  }),
   z.object({ type: z.literal("session.create"), name: shortText.optional() }),
   z.object({ type: z.literal("session.end"), sessionId: uuid }),
+  z.object({ type: z.literal("session.delete"), sessionId: uuid }),
   z.object({ type: z.literal("capture.set"), sessionId: uuid, paused: z.boolean() }),
   z.object({ type: z.literal("profile.save"), profile }),
   z.object({ type: z.literal("credential.set"), url, token: z.string().trim().min(1).max(8192).optional(), header: shortText.optional() }),
@@ -106,6 +118,9 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("agent.disconnect"), sessionId: uuid, endpointId: uuid }),
   z.object({ type: z.literal("canvas.viewport"), sessionId: uuid, viewport: z.object({ x: z.number().min(-100000).max(100000), y: z.number().min(-100000).max(100000), zoom: z.number().min(.25).max(2) }) }),
   z.object({ type: z.literal("node.move"), sessionId: uuid, endpointId: uuid, revision: z.number().int().min(0), x: z.number().min(-100000).max(100000), y: z.number().min(-100000).max(100000) }),
+  z.object({ type: z.literal("canvas.layout"), sessionId: uuid, revision: z.number().int().min(0), positions: z.array(z.object({
+    endpointId: uuid, x: z.number().min(-100000).max(100000), y: z.number().min(-100000).max(100000),
+  })).min(1).max(100).refine((positions) => new Set(positions.map(({ endpointId }) => endpointId)).size === positions.length, "Positions must identify different nodes") }),
   z.object({ type: z.literal("route.create"), sessionId: uuid, sourceId: uuid, destinationId: uuid, format: formatSchema, revision: z.number().int().min(0) }),
   z.object({ type: z.literal("route.remove"), sessionId: uuid, edgeId: uuid, revision: z.number().int().min(0) }),
   z.object({
@@ -129,6 +144,6 @@ export const commandSchema = z.discriminatedUnion("type", [
 export type Command = z.infer<typeof commandSchema>;
 
 export type CommandResult = {
-  id?: string; sessionId?: string; runId?: string; proposal?: Proposal; deployment?: Deployment;
+  id?: string; workspaceId?: string; sessionId?: string; runId?: string; proposal?: Proposal; deployment?: Deployment;
   output?: Envelope; references?: string[]; token?: string; demo?: { receiptId: string; destinationId: string };
 };

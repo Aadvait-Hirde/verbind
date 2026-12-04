@@ -35,7 +35,11 @@ async function demoAgent(tx: Tx, actor: Actor, item: Pick<Agent, "name" | "descr
 export async function startDemo(actor: Actor, commandId: string) {
   const airlineUrl = process.env.VERBIND_DEMO_AIRLINE_URL;
   const claimsUrl = process.env.VERBIND_DEMO_CLAIMS_URL;
-  if (!airlineUrl || !claimsUrl) throw new AppError(503, "The travel demo services are not configured.");
+  if (!airlineUrl || !claimsUrl) throw new AppError(503, "The live travel demo is unavailable. You can review the sample receipt or connect your own endpoint.");
+  if (process.env.VERBIND_RUNTIME_URL) {
+    const health = await fetch(new URL("/healthz", process.env.VERBIND_RUNTIME_URL), { signal: AbortSignal.timeout(2500), cache: "no-store" }).catch(() => null);
+    if (!health?.ok) throw new AppError(503, "The travel demo runtime is offline. Try again when it is running.");
+  }
   const state = await db.transaction(async (tx) => {
     await tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, actor.workspaceId)).for("update");
     let [session] = await tx.select().from(workSessions).where(and(eq(workSessions.workspaceId, actor.workspaceId), eq(workSessions.demo, true), eq(workSessions.ended, false)));

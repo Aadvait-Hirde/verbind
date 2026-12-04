@@ -10,6 +10,7 @@ import { exchange, mapParts, scrubEnvelope, scrubValue, validateEnvelope } from 
 import { takeQuota } from "./quotas";
 import { enqueue, queue } from "./queue";
 import { addEvent, connectedEndpoint, lockSession } from "./session";
+import { sdkEnvelope } from "./sdk";
 import { displayParts, insertMessage, prepareParts, readArtifact, readMessage } from "./storage";
 import { currentRelease, executeRevision } from "./studio";
 import { assertDispatchConsent, prepareProposal } from "./transfers";
@@ -130,7 +131,7 @@ export async function processRun(runId: string) {
     if (!correlator && !endpoint.studioProjectId && (process.env.VERBIND_KEY_VERSION || process.env.VERBIND_ENCRYPTION_KEY_1)) {
       tokens = [...tokens, { Format: "token", Subformat: "conversation_verbind", Content: crypto.randomUUID() }];
     }
-    const outbound = tokens.length ? { ...envelope, Submessages: [...(envelope.Submessages ?? []), ...tokens] } : envelope;
+    const outbound = await sdkEnvelope(tokens.length ? { ...envelope, Submessages: [...(envelope.Submessages ?? []), ...tokens] } : envelope, signal);
     const headers = await credentialHeaders(session.workspaceId, endpoint.url);
     const secrets = [...Object.values(headers), ...Object.values(headers).map((value) => value.replace(/^Bearer /, "")), ...tokens.map(({ Content }) => String(Content))];
     const route = `${run.sourceLabel} → ${endpoint.name}`;
@@ -163,7 +164,7 @@ export async function processRun(runId: string) {
       responseHeaders = outcome.headers;
     }
     let result: Envelope;
-    try { result = validateEnvelope(incoming); }
+    try { result = await sdkEnvelope(incoming, signal); }
     catch (error) {
       if (!capture?.paused) await db.insert(packetRecords).values({
         runId, direction: "RES", route: `${endpoint.name} → Client`, transport: endpoint.transport,

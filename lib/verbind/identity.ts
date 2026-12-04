@@ -1,8 +1,10 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "../../db";
-import { credentialVersions, workSessions, workspaceMembers, workspaces } from "../../db/workspace";
+import { credentialVersions, workSessions, workspaceLogos, workspaceMembers, workspaces } from "../../db/workspace";
 import { auth } from "../../utils/auth";
+import { workspaceHeader, type WorkspaceSummary } from "./contracts";
 import { AppError } from "./errors";
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -10,20 +12,24 @@ export type Actor = { workspaceId: string; id: string; guest: boolean };
 export const guestCookie = "verbind-guest";
 export const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 
-export async function authenticate(headers: Headers): Promise<Actor | null> {
+export async function authenticate(headers: Headers, requested = headers.get(workspaceHeader)): Promise<Actor | null> {
+  if (requested && !z.uuid().safeParse(requested).success) throw new AppError(404, "Workspace not found.");
   const session = await auth.api.getSession({ headers });
   if (session) {
     const userId = session.user.id;
+    const scope = and(eq(workspaceMembers.userId, userId), requested ? eq(workspaceMembers.workspaceId, requested) : undefined);
+    const findMember = (query: Tx | typeof db) => query.select({ workspaceId: workspaceMembers.workspaceId }).from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId)).where(scope).orderBy(asc(workspaces.createdAt), asc(workspaces.id)).limit(1);
+    const [current] = await findMember(db);
+    if (current) return { workspaceId: current.workspaceId, id: userId, guest: false };
+    if (requested) throw new AppError(404, "Workspace not found.");
     return db.transaction(async (tx) => {
-      let [member] = await tx.select().from(workspaceMembers).where(eq(workspaceMembers.userId, userId));
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${userId}, 0))`);
+      let [member] = await findMember(tx);
       if (!member) {
         const [workspace] = await tx.insert(workspaces).values({ name: "Workspace" }).returning();
-        [member] = await tx.insert(workspaceMembers).values({ workspaceId: workspace.id, userId }).onConflictDoNothing().returning();
-        if (member) await tx.insert(workSessions).values({ name: "New Session", workspaceId: workspace.id });
-        else {
-          await tx.delete(workspaces).where(eq(workspaces.id, workspace.id));
-          [member] = await tx.select().from(workspaceMembers).where(eq(workspaceMembers.userId, userId));
-        }
+        [member] = await tx.insert(workspaceMembers).values({ workspaceId: workspace.id, userId }).returning();
+        await tx.insert(workSessions).values({ name: "New Session", workspaceId: workspace.id });
       }
       return { workspaceId: member.workspaceId, id: userId, guest: false };
     });
@@ -32,7 +38,24 @@ export async function authenticate(headers: Headers): Promise<Actor | null> {
   const token = cookie?.slice(guestCookie.length + 1);
   if (!token || !/^[\w-]{40,64}$/.test(token)) return null;
   const [workspace] = await db.select().from(workspaces).where(and(eq(workspaces.guestDigest, digest(token)), gt(workspaces.expiresAt, new Date())));
+  if (workspace && requested && workspace.id !== requested) throw new AppError(404, "Workspace not found.");
   return workspace ? { workspaceId: workspace.id, id: "guest", guest: true } : null;
+}
+
+export async function listWorkspaces(actor: Actor): Promise<WorkspaceSummary[]> {
+  const details = {
+    id: workspaces.id, name: workspaces.name, kind: workspaces.kind, description: workspaces.description,
+    configuredAt: workspaces.configuredAt, logo: workspaceLogos.digest,
+  };
+  const rows = actor.guest
+    ? await db.select({ ...details, role: sql<"member">`'member'` }).from(workspaces)
+      .leftJoin(workspaceLogos, eq(workspaces.id, workspaceLogos.workspaceId)).where(eq(workspaces.id, actor.workspaceId))
+    : await db.select({ ...details, role: workspaceMembers.role }).from(workspaceMembers)
+      .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id)).leftJoin(workspaceLogos, eq(workspaces.id, workspaceLogos.workspaceId))
+      .where(eq(workspaceMembers.userId, actor.id)).orderBy(asc(workspaces.createdAt), asc(workspaces.id));
+  return rows.map(({ configuredAt, logo, ...space }) => ({ ...space, configured: Boolean(configuredAt),
+    ...(logo ? { logoUrl: `/api/v1/workspaces/${space.id}/logo?v=${logo.slice(0, 16)}` } : {}),
+  }));
 }
 
 export async function createGuest() {

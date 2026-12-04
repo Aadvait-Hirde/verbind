@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, customType, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import type { Deployment, Envelope, Format, Mapping } from "../lib/verbind/contracts";
 
 const id = () => uuid("id").defaultRandom().primaryKey();
@@ -7,13 +7,21 @@ const created = () => timestamp("created_at", { withTimezone: true }).defaultNow
 
 export const workspaces = pgTable("workspaces", {
   id: id(), name: text("name").notNull().default("Workspace"), guestDigest: text("guest_digest").unique(),
+  kind: text("kind").$type<"personal" | "organization">().notNull().default("personal"),
+  description: text("description").notNull().default(""), configuredAt: timestamp("configured_at", { withTimezone: true }),
   expiresAt: timestamp("expires_at", { withTimezone: true }), createdAt: created(),
 });
 
 export const workspaceMembers = pgTable("workspace_members", {
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
-  userId: text("user_id").notNull().unique(),
-}, (t) => [primaryKey({ columns: [t.workspaceId, t.userId] })]);
+  userId: text("user_id").notNull(), role: text("role").$type<"owner" | "member">().notNull().default("owner"),
+}, (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), index().on(t.userId)]);
+
+const logoBytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+export const workspaceLogos = pgTable("workspace_logos", {
+  workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(), digest: text("digest").notNull(), bytes: logoBytes("bytes").notNull(),
+});
 
 export const identityProfiles = pgTable("identity_profiles", {
   workspaceId: uuid("workspace_id").primaryKey().references(() => workspaces.id, { onDelete: "cascade" }),
