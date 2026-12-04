@@ -21,13 +21,16 @@ export function Brand({ light = false }: { light?: boolean }) {
 
 export function BrandImage({
   type,
+  tone = "white",
   className,
 }: {
   type: "mark" | "wordmark";
+  tone?: "white" | "black";
   className?: string;
 }) {
+  const extension = type === "wordmark" ? "svg" : "png";
   return (
-    <Image src={`${brandAssets}/logo-${type}-white.png`} width={type === "mark" ? 353 : 1034}
+    <Image src={`${brandAssets}/logo-${type}-${tone}.${extension}`} width={type === "mark" ? 353 : 1034}
       height={type === "mark" ? 406 : 145} className={className} alt="" unoptimized />
   );
 }

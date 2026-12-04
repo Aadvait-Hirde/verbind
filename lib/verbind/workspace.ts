@@ -36,7 +36,7 @@ function agentView(endpoint: typeof agentEndpoints.$inferSelect, capability?: ty
 }
 
 export async function workspaceSnapshot(actor: Actor, requested?: string | null): Promise<Workspace> {
-  const [sessions, endpoints, projects, profiles, credentials, activeGrants, spaces] = await Promise.all([
+  const [sessions, endpoints, projects, profiles, credentials, activeGrants, spaces, connCounts, runCounts] = await Promise.all([
     db.select().from(workSessions).where(eq(workSessions.workspaceId, actor.workspaceId)).orderBy(desc(workSessions.createdAt)).limit(100),
     db.select().from(agentEndpoints).where(eq(agentEndpoints.workspaceId, actor.workspaceId)).orderBy(desc(agentEndpoints.createdAt)).limit(100),
     db.select().from(studioProjects).where(and(eq(studioProjects.workspaceId, actor.workspaceId), sql`${studioProjects.slug} not like 'demo-%'`)).orderBy(desc(studioProjects.updatedAt)).limit(100),
@@ -48,7 +48,15 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
       .where(and(eq(workSessions.workspaceId, actor.workspaceId), isNull(consentGrants.revokedAt)))
       .orderBy(desc(consentGrants.createdAt)).limit(200),
     listWorkspaces(actor),
+    db.select({ sessionId: agentConnections.sessionId, count: sql<number>`count(*)::int` })
+      .from(agentConnections).where(and(eq(agentConnections.workspaceId, actor.workspaceId), ne(agentConnections.status, "disconnected")))
+      .groupBy(agentConnections.sessionId),
+    db.select({ sessionId: runs.sessionId, count: sql<number>`count(*)::int` })
+      .from(runs).innerJoin(workSessions, eq(workSessions.id, runs.sessionId))
+      .where(eq(workSessions.workspaceId, actor.workspaceId)).groupBy(runs.sessionId),
   ]);
+  const agentCountBySession = new Map(connCounts.map(({ sessionId, count }) => [sessionId, count]));
+  const runCountBySession = new Map(runCounts.map(({ sessionId, count }) => [sessionId, count]));
   const grantsBySession = new Map<string, WorkspaceSession["grants"]>();
   for (const { sessionId, destination, ...grant } of activeGrants) {
     grantsBySession.set(sessionId, [...(grantsBySession.get(sessionId) ?? []), { ...grant, destination: destination ?? "Disconnected agent" }]);
@@ -79,9 +87,13 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
   ]);
   return { id: actor.workspaceId, activeId: selected?.id ?? "", profile: profiles[0] ?? emptyProfile, deployments,
     guest: actor.guest, directory: directoryDetails, credentialUrls: credentials.map(({ endpointUrl }) => endpointUrl), spaces,
-    sessions: sessions.map((row) => row.id === selected?.id && detail ? detail : {
+    sessions: sessions.map((row) => row.id === selected?.id && detail ? {
+      ...detail, agentCount: detail.agents.length, runCount: runCountBySession.get(row.id) ?? detail.runs.length,
+    } : {
       ...emptySession(row.id, row.name), ended: row.ended, demo: row.demo, sequence: row.eventSequence,
       grants: grantsBySession.get(row.id) ?? [],
+      agentCount: agentCountBySession.get(row.id) ?? 0,
+      runCount: runCountBySession.get(row.id) ?? 0,
     }),
   };
 }
@@ -119,7 +131,7 @@ async function sessionDetail(session: typeof workSessions.$inferSelect, capabili
   };
 }
 
-export async function connectEndpoint(tx: Tx, sessionId: string, endpoint: typeof agentEndpoints.$inferSelect) {
+export async function connectEndpoint(tx: Tx, sessionId: string, endpoint: typeof agentEndpoints.$inferSelect, position?: { x: number; y: number }) {
   const [existing] = await tx.select().from(agentConnections).where(and(eq(agentConnections.sessionId, sessionId), eq(agentConnections.endpointId, endpoint.id)));
   if (existing && existing.status !== "disconnected") return;
   await tx.insert(agentConnections).values({ sessionId, endpointId: endpoint.id, workspaceId: endpoint.workspaceId }).onConflictDoUpdate({
@@ -128,18 +140,29 @@ export async function connectEndpoint(tx: Tx, sessionId: string, endpoint: typeo
   });
   const current = await tx.select({ id: canvasNodes.endpointId }).from(canvasNodes).where(eq(canvasNodes.sessionId, sessionId));
   const count = current.length;
-  await tx.insert(canvasNodes).values({ sessionId, endpointId: endpoint.id, x: 40 + (count % 3) * 380, y: 90 + Math.floor(count / 3) * 250 }).onConflictDoNothing();
+  const x = position ? Math.round(position.x) : 40 + (count % 3) * 380;
+  const y = position ? Math.round(position.y) : 90 + Math.floor(count / 3) * 250;
+  if (position) {
+    await tx.insert(canvasNodes).values({ sessionId, endpointId: endpoint.id, x, y })
+      .onConflictDoUpdate({ target: [canvasNodes.sessionId, canvasNodes.endpointId], set: { x, y } });
+  } else {
+    await tx.insert(canvasNodes).values({ sessionId, endpointId: endpoint.id, x, y }).onConflictDoNothing();
+  }
   await tx.update(workSessions).set({ graphRevision: sql`${workSessions.graphRevision} + 1` }).where(eq(workSessions.id, sessionId));
   await addEvent(tx, sessionId, { type: "agent.connected", title: "Endpoint added", detail: endpoint.name, status: "Ready" });
 }
 
 export async function executeCommand(actor: Actor, command: Command): Promise<CommandResult> {
   if (command.type === "workspace.configure") return configureWorkspace(actor, command);
+  if (command.type === "workspace.delete") return deleteWorkspace(actor, command.workspaceId);
   if (command.type === "demo") return startDemo(actor, command.commandId);
   if (command.type === "run.create") return { runId: await createRun(actor, command) };
   if (command.type === "transfer.propose") return { proposal: await requestProposal(actor, command) };
   if (command.type === "transfer.decide") return decideTransfer(actor, command);
   if (command.type.startsWith("studio.")) return studioCommand(actor, command as Extract<Command, { type: `studio.${string}` }>);
+  if (command.type === "agent.update") return updateAgent(actor, command);
+  if (command.type === "agent.delete") return deleteAgent(actor, command.endpointId);
+  if (command.type === "agent.discover") return refreshAgentDiscovery(actor, command.endpointId);
   if (command.type === "profile.save") {
     if (actor.guest) throw new AppError(403, "Sign in to save a profile.");
     await db.insert(identityProfiles).values({ workspaceId: actor.workspaceId, ...command.profile })
@@ -161,7 +184,8 @@ export async function executeCommand(actor: Actor, command: Command): Promise<Co
   const discovery = command.type === "agent.connect" && command.url && !actor.guest
     ? await discover(command.url, command.manifest?.address, command.manifest?.formats, command.manifest?.textFrames) : undefined;
   return db.transaction(async (tx) => {
-    const session = await lockSession(tx, actor, command.sessionId, command.type === "session.end");
+    const session = await lockSession(tx, actor, command.sessionId, command.type === "session.end" || command.type === "session.rename");
+    let createdId: string | undefined;
     if (command.type === "agent.connect") {
       let endpoint: typeof agentEndpoints.$inferSelect | undefined;
       if (command.endpointId) {
@@ -183,8 +207,13 @@ export async function executeCommand(actor: Actor, command: Command): Promise<Co
         const [project] = await tx.select().from(studioProjects).where(eq(studioProjects.id, endpoint.studioProjectId));
         if (!project?.activeRelease || project.paused) throw new AppError(409, "This deployment is unavailable.");
       }
-      if (command.token) await saveCredential(tx, actor, required(endpoint).url, command.token);
-      await connectEndpoint(tx, session.id, required(endpoint));
+      const targetEndpoint = required(endpoint);
+      if (command.token) await saveCredential(tx, actor, targetEndpoint.url, command.token);
+      const pos = command.x !== undefined && command.y !== undefined ? { x: command.x, y: command.y } : undefined;
+      await connectEndpoint(tx, session.id, targetEndpoint, pos);
+      createdId = targetEndpoint.id;
+    } else if (command.type === "session.rename") {
+      await tx.update(workSessions).set({ name: command.name }).where(eq(workSessions.id, session.id));
     } else if (command.type === "agent.disconnect") {
       const { connection } = await connectedEndpoint(tx, session.id, command.endpointId);
       await tx.update(agentConnections).set({ status: "disconnected", peerTokens: null, generation: connection.generation + 1 }).where(and(
@@ -243,11 +272,11 @@ export async function executeCommand(actor: Actor, command: Command): Promise<Co
       await tx.update(workSessions).set({ graphRevision: session.graphRevision + 1 }).where(eq(workSessions.id, session.id));
     }
     await addEvent(tx, session.id, { type: command.type, title: ({
-      "agent.connect": "Endpoint saved", "agent.disconnect": "Agent disconnected", "session.end": "Session ended",
+      "agent.connect": "Endpoint saved", "agent.disconnect": "Agent disconnected", "session.end": "Session ended", "session.rename": "Session renamed",
       "capture.set": "Packet capture updated", "run.cancel": "Cancellation requested", "grant.revoke": "Session grant revoked",
       "node.move": "Canvas position saved", "canvas.layout": "Canvas positions saved", "route.create": "Route created", "route.remove": "Route removed",
     } as Record<string, string>)[command.type] ?? "Workspace changed" });
-    return {};
+    return createdId ? { id: createdId } : {};
   });
 }
 
@@ -262,6 +291,79 @@ async function savePositions(tx: Tx, sessionId: string, positions: { endpointId:
   await tx.update(canvasNodes).set({ x: coordinate("x"), y: coordinate("y") }).where(and(
     eq(canvasNodes.sessionId, sessionId), inArray(canvasNodes.endpointId, ids),
   ));
+}
+
+async function updateAgent(actor: Actor, command: Extract<Command, { type: "agent.update" }>): Promise<CommandResult> {
+  if (actor.guest) throw new AppError(403, "Sign in to edit endpoints.");
+  return db.transaction(async (tx) => {
+    const [endpoint] = await tx.select().from(agentEndpoints).where(and(
+      eq(agentEndpoints.workspaceId, actor.workspaceId), eq(agentEndpoints.id, command.endpointId),
+    )).for("update");
+    required(endpoint, "Endpoint not found.");
+    await tx.update(agentEndpoints).set({
+      name: command.name,
+      ...(command.description !== undefined ? { description: command.description } : {}),
+    }).where(eq(agentEndpoints.id, endpoint.id));
+    if (command.formats && endpoint.source === "External") {
+      await tx.insert(capabilitySnapshots).values({
+        endpointId: endpoint.id, formats: [...new Set(command.formats)], origin: "Manual configuration",
+        verified: false, expiresAt: new Date(Date.now() + capabilityLifetime),
+      });
+    }
+    return { id: endpoint.id };
+  });
+}
+
+async function deleteAgent(actor: Actor, endpointId: string): Promise<CommandResult> {
+  if (actor.guest) throw new AppError(403, "Sign in to remove endpoints.");
+  return db.transaction(async (tx) => {
+    const [endpoint] = await tx.select().from(agentEndpoints).where(and(
+      eq(agentEndpoints.workspaceId, actor.workspaceId), eq(agentEndpoints.id, endpointId),
+    )).for("update");
+    required(endpoint, "Endpoint not found.");
+    if (endpoint.studioProjectId) throw new AppError(409, "Delete published Studio endpoints from Deployments or Endpoint Studio.");
+    const [inFlight] = await tx.select({ id: runs.id }).from(runs).where(and(
+      eq(runs.endpointId, endpoint.id), inArray(runs.status, ["sending", "cancelling"]),
+    )).limit(1);
+    if (inFlight) throw new AppError(409, "Wait for in-flight requests to this endpoint to settle before deleting it.");
+    await tx.delete(agentEndpoints).where(eq(agentEndpoints.id, endpoint.id));
+    return { id: endpoint.id };
+  });
+}
+
+async function refreshAgentDiscovery(actor: Actor, endpointId: string): Promise<CommandResult> {
+  if (actor.guest) throw new AppError(403, "Sign in to refresh endpoint capabilities.");
+  const [endpoint] = await db.select().from(agentEndpoints).where(and(
+    eq(agentEndpoints.workspaceId, actor.workspaceId), eq(agentEndpoints.id, endpointId),
+  ));
+  required(endpoint, "Endpoint not found.");
+  if (endpoint.source !== "External") return { id: endpoint.id };
+  const current = await latestCapability(endpoint.id);
+  const refreshed = await discover(endpoint.url, endpoint.binding.address, current?.formats, endpoint.binding.textFrames);
+  await db.insert(capabilitySnapshots).values({
+    endpointId: endpoint.id, formats: refreshed.formats, origin: refreshed.origin, verified: refreshed.verified,
+    expiresAt: new Date(Date.now() + capabilityLifetime),
+  });
+  return { id: endpoint.id };
+}
+
+async function deleteWorkspace(actor: Actor, workspaceId: string): Promise<CommandResult> {
+  if (actor.guest) throw new AppError(403, "Sign in to manage workspaces.");
+  return db.transaction(async (tx) => {
+    const spaces = await tx.select({ workspaceId: workspaceMembers.workspaceId, role: workspaceMembers.role })
+      .from(workspaceMembers).where(eq(workspaceMembers.userId, actor.id));
+    const target = spaces.find((row) => row.workspaceId === workspaceId);
+    if (!target) throw new AppError(404, "Workspace not found.");
+    if (target.role !== "owner") throw new AppError(403, "Only a workspace owner can delete a workspace.");
+    if (spaces.length <= 1) throw new AppError(409, "You cannot delete your only workspace.");
+    const [inFlight] = await tx.select({ id: runs.id }).from(runs)
+      .innerJoin(workSessions, eq(workSessions.id, runs.sessionId))
+      .where(and(eq(workSessions.workspaceId, workspaceId), inArray(runs.status, ["sending", "cancelling"]))).limit(1);
+    if (inFlight) throw new AppError(409, "Wait for in-flight requests to finish before deleting this workspace.");
+    await tx.delete(workspaces).where(eq(workspaces.id, workspaceId));
+    const next = spaces.find((row) => row.workspaceId !== workspaceId);
+    return { workspaceId: next?.workspaceId };
+  });
 }
 
 async function deleteSession(actor: Actor, sessionId: string): Promise<CommandResult> {

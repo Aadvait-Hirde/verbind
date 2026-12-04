@@ -47,6 +47,7 @@ export type WorkspaceSession = {
   id: string; name: string; ended: boolean; demo?: boolean; agents: Agent[]; activity: Activity[]; packets: Packet[];
   grants: Grant[]; nodes: CanvasNode[]; edges: CanvasEdge[]; proposals: Proposal[]; results: Result[]; runs: Run[];
   graphRevision: number; sequence: number; capturePaused: boolean; viewport?: { x: number; y: number; zoom: number };
+  agentCount?: number; runCount?: number;
 };
 
 export type Profile = { name: string; organization: string; email: string };
@@ -104,7 +105,9 @@ export const commandSchema = z.discriminatedUnion("type", [
     name: z.string().trim().min(1).max(80), kind: z.enum(workspaceKinds), description: z.string().trim().max(280),
     logo: z.object({ mime: z.enum(["image/png", "image/jpeg", "image/webp"]), data: z.base64().max(Math.ceil(workspaceLogoLimit / 3) * 4) }).nullable().optional(),
   }),
+  z.object({ type: z.literal("workspace.delete"), workspaceId: uuid }),
   z.object({ type: z.literal("session.create"), name: shortText.optional() }),
+  z.object({ type: z.literal("session.rename"), sessionId: uuid, name: shortText }),
   z.object({ type: z.literal("session.end"), sessionId: uuid }),
   z.object({ type: z.literal("session.delete"), sessionId: uuid }),
   z.object({ type: z.literal("capture.set"), sessionId: uuid, paused: z.boolean() }),
@@ -112,10 +115,14 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("credential.set"), url, token: z.string().trim().min(1).max(8192).optional(), header: shortText.optional() }),
   z.object({
     type: z.literal("agent.connect"), sessionId: uuid, url: url.optional(), endpointId: uuid.optional(),
+    x: z.number().min(-100000).max(100000).optional(), y: z.number().min(-100000).max(100000).optional(),
     manifest: z.object({ name: shortText.optional(), description: z.string().max(1000).optional(), formats: z.array(formatSchema).max(6), address: shortText.optional(), textFrames: z.boolean().optional() }).optional(),
     token: z.string().trim().min(1).max(8192).optional(),
   }).refine((value) => Boolean(value.url ?? value.endpointId), "Choose an endpoint"),
   z.object({ type: z.literal("agent.disconnect"), sessionId: uuid, endpointId: uuid }),
+  z.object({ type: z.literal("agent.update"), endpointId: uuid, name: shortText, description: z.string().trim().max(1000).optional(), formats: z.array(formatSchema).min(1).max(6).optional() }),
+  z.object({ type: z.literal("agent.delete"), endpointId: uuid }),
+  z.object({ type: z.literal("agent.discover"), endpointId: uuid }),
   z.object({ type: z.literal("canvas.viewport"), sessionId: uuid, viewport: z.object({ x: z.number().min(-100000).max(100000), y: z.number().min(-100000).max(100000), zoom: z.number().min(.25).max(2) }) }),
   z.object({ type: z.literal("node.move"), sessionId: uuid, endpointId: uuid, revision: z.number().int().min(0), x: z.number().min(-100000).max(100000), y: z.number().min(-100000).max(100000) }),
   z.object({ type: z.literal("canvas.layout"), sessionId: uuid, revision: z.number().int().min(0), positions: z.array(z.object({
@@ -140,6 +147,7 @@ export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("studio.pause"), id: uuid, paused: z.boolean() }),
   z.object({ type: z.literal("studio.rollback"), id: uuid, release: z.number().int().positive() }),
   z.object({ type: z.literal("studio.token"), id: uuid, revokeOnly: z.boolean().optional() }),
+  z.object({ type: z.literal("studio.delete"), id: uuid }),
 ]);
 export type Command = z.infer<typeof commandSchema>;
 

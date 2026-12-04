@@ -1,35 +1,65 @@
 :root {
   color-scheme: light;
   --paper: #f7f6f5;
-  --workbench: #fcfcfd;
-  --panel: #fff;
-  --surface-subtle: #f5f5f7;
-  --field: #f9f9fb;
-  --ink: #202027;
-  --muted: #62616b;
-  --rule: #e7e7ec;
-  --selected: #eeecf4;
-  --accent: #5534d8;
-  --focus: #623ee4;
+  --workbench: #fafafc;
+  --panel: #ffffff;
+  --surface-subtle: #f4f4f6;
+  --field: #f7f7f9;
+  --ink: #18181b;
+  --muted: #666670;
+  --subtle: #8e8e98;
+  --rule: #e5e5ea;
+  --rule-strong: #c8c8d2;
+  --selected: #ededf1;
+  --accent: #24232a;
+  --focus: #24232a;
   --action-ink: #24232a;
-  --action-hover: #403650;
-  --success: #297048;
-  --warning: #8b4a17;
-  --danger: #a63142;
+  --action-hover: #3a3944;
+  --success: #1f6f43;
+  --success-bg: #eaf6ef;
+  --warning: #8f4f14;
+  --warning-bg: #fbf1e6;
+  --danger: #b42334;
+  --danger-bg: #fcecef;
+  --neutral-ink: #4d4d57;
+  --neutral-bg: #efeff3;
   --sans: "Inter Variable", Inter, Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   --weight-display: 295;
-  --weight-heading: 390;
+  --weight-heading: 400;
   --weight-body: 390;
   --weight-control: 400;
   --weight-emphasis: 475;
+
+  /* Concentric border radii: outer = inner + padding */
+  --radius-badge: 5px;
   --radius-control: 7px;
-  --radius-menu: 10px;
-  --radius-panel: 12px;
-  --radius-dialog: 14px;
+  --radius-menu: calc(var(--radius-control) + 5px);
+  --radius-panel: calc(var(--radius-control) + 7px);
+  --radius-dialog: calc(var(--radius-control) + 9px);
   --radius-pill: 999px;
-  --size-control: 42px;
-  --size-control-small: 34px;
-  --shadow-menu: 0 8px 24px #22163214;
-  --time-fast: 120ms;
+
+  --size-control-small: 30px;
+  --size-control: 36px;
+  --size-control-large: 40px;
+
+  /* Layered shadows (perimeter hairline + contact + ambient) */
+  --shadow-control: 0 1px 1px rgba(24, 24, 27, .03), 0 1px 2px rgba(24, 24, 27, .04);
+  --shadow-card: 0 0 0 1px rgba(24, 24, 27, .07), 0 1px 2px rgba(24, 24, 27, .04), 0 4px 12px -2px rgba(24, 24, 27, .06);
+  --shadow-card-hover: 0 0 0 1px rgba(24, 24, 27, .12), 0 4px 8px -2px rgba(24, 24, 27, .06), 0 12px 24px -6px rgba(24, 24, 27, .10);
+  --shadow-menu: 0 0 0 1px rgba(24, 24, 27, .08), 0 4px 10px -2px rgba(24, 24, 27, .07), 0 12px 28px -6px rgba(24, 24, 27, .12);
+  --shadow-dialog: 0 0 0 1px rgba(24, 24, 27, .08), 0 10px 24px -4px rgba(24, 24, 27, .10), 0 24px 56px -12px rgba(24, 24, 27, .18);
+
+  /* Timing as a design language */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-hover: 60ms;
+  --dur-press: 100ms;
+  --dur-tooltip: 120ms;
+  --dur-dropdown: 180ms;
+  --dur-popover: 200ms;
+  --dur-tab: 220ms;
+  --dur-modal: 260ms;
+  --dur-panel: 300ms;
+  --dur-scene: 400ms;
+  --time-fast: var(--dur-hover);
 }

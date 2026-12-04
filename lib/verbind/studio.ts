@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
-import { agentEndpoints, capabilitySnapshots, deploymentReleases, endpointAccessTokens, studioProjects, studioRevisions, type StudioConfig } from "../../db/workspace";
+import { agentEndpoints, capabilitySnapshots, deploymentReleases, endpointAccessTokens, runs, studioProjects, studioRevisions, type StudioConfig } from "../../db/workspace";
 import { envelopeSchema, plainText, type Command, type CommandResult, type Deployment, type Envelope, type StudioDraft } from "./contracts";
 import { endpointUrl, outboundJson } from "./egress";
 import { AppError, required, runtimeFailure } from "./errors";
@@ -174,6 +174,16 @@ export async function studioCommand(actor: Actor, command: StudioCommand): Promi
         await tx.insert(endpointAccessTokens).values({ projectId: project.id, digest: digest(token) });
         return { token };
       }
+    } else if (command.type === "studio.delete") {
+      const linked = await tx.select({ id: agentEndpoints.id }).from(agentEndpoints).where(eq(agentEndpoints.studioProjectId, project.id));
+      if (linked.length) {
+        const [inFlight] = await tx.select({ id: runs.id }).from(runs).where(and(
+          inArray(runs.endpointId, linked.map(({ id }) => id)), inArray(runs.status, ["sending", "cancelling"]),
+        )).limit(1);
+        if (inFlight) throw new AppError(409, "Wait for in-flight requests to this endpoint to settle before deleting it.");
+      }
+      await tx.delete(studioProjects).where(eq(studioProjects.id, project.id));
+      return { id: project.id };
     } else if (command.type === "studio.publish") {
       if (project.currentRevision !== command.revision) throw new AppError(409, "Publish the current draft revision.");
       const [revision] = await tx.select().from(studioRevisions).where(and(eq(studioRevisions.projectId, project.id), eq(studioRevisions.version, command.revision)));

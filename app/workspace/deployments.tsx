@@ -1,13 +1,15 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Plus, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
+import { Button, ConfirmDialog, SearchInput, StatusBadge } from "../design-system/primitives";
 import { type Deployment } from "./model";
 import { useWorkspace } from "./state";
 import { Studio } from "./studio";
-import { Code, CopyButton, Empty, Status } from "./ui";
+import { Code, CopyButton, Empty } from "./ui";
 
 export function Deployments() {
   const { workspace, command, addAgent } = useWorkspace();
@@ -18,55 +20,220 @@ export function Deployments() {
   const [editing, setEditing] = useState(false);
   const [token, setToken] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletePending, setDeletePending] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
   const deployment = workspace.deployments.find(({ id }) => id === selected);
   const entries = workspace.deployments.filter((item) => (!status || state(item) === status) && `${item.name} ${item.kind}`.toLowerCase().includes(query.toLowerCase()));
   const agent = workspace.directory.find(({ url }) => url === deployment?.url);
 
-  if (deployment && editing) return <><button className="button button-quiet" onClick={() => setEditing(false)}><ArrowLeft /> Back to deployment</button><Studio initial={deployment} /></>;
-  if (deployment) return <>
-    <button className="button button-quiet" onClick={() => { setSelected(""); setToken(""); setNotice(""); }}><ArrowLeft /> Deployments</button>
-    <div className="page-heading"><div className="agent-inline"><h1>{deployment.name}</h1><Status>{state(deployment)}</Status></div>
-      {agent && <button className="button button-primary" disabled={deployment.paused} onClick={() => void addAgent(agent.id).then(() => router.push("/workspace")).catch(() => {})}>Open in Workbench <ArrowRight /></button>}
-    </div>
-    <div className="content-split">
-      <div className="panel-stack">
-        <section className="panel"><h2>Published Endpoint</h2>
-          {deployment.url ? <><p className="value-block mono">{deployment.url}</p><CopyButton value={deployment.url} label="Copy URL" /></> : <p className="muted">Run a live test in Studio to publish this draft.</p>}
-          {token && <div className="info-block"><strong>Endpoint token · shown once</strong><Code value={token} /><CopyButton value={token} label="Copy token" /></div>}
-          {notice && <p role="status">{notice}</p>}
-        </section>
-        <section className="panel"><h2>Configuration</h2><dl className="details-list">
-          <div><dt>Deployment type</dt><dd>{deployment.kind}</dd></div><div><dt>Draft revision</dt><dd>{deployment.revision}</dd></div>
-          {deployment.provider && <div><dt>Model</dt><dd>{deployment.provider}</dd></div>}
-          {deployment.target && <div><dt>Target Webhook</dt><dd>{deployment.target}</dd></div>}
-          <div><dt>Formats</dt><dd>{deployment.formats.join(" · ")}</dd></div>
-        </dl></section>
-        {Boolean(deployment.releases?.length) && <section className="panel"><h2>Revision History</h2><ul className="line-list">
-          {deployment.releases?.map((release) => <li key={release.number}><span>Release {release.number} · Revision {release.revision}</span>
-            {deployment.release === release.number ? <Status>Active</Status> : <button className="button button-small" onClick={() => void command({ type: "studio.rollback", id: deployment.id, release: release.number }).catch(() => {})}>Roll back</button>}</li>)}
-        </ul></section>}
-      </div>
-      <aside className="panel aside-note"><h2>Endpoint Controls</h2>
-        <div className="panel-stack">
-          <button className="button" onClick={() => setEditing(true)}>Edit Configuration</button>
-          {deployment.release && <>
-            <button className="button button-primary" onClick={() => void command({ type: "studio.pause", id: deployment.id, paused: !deployment.paused }).catch(() => {})}>{deployment.paused ? "Resume Endpoint" : "Pause Endpoint"}</button>
-            <button className="button" onClick={() => void command({ type: "studio.token", id: deployment.id }).then(({ token }) => { setToken(token ?? ""); setNotice("Previous tokens revoked."); }).catch(() => {})}>Rotate Endpoint Token</button>
-            <button className="button" onClick={() => void command({ type: "studio.token", id: deployment.id, revokeOnly: true }).then(() => { setToken(""); setNotice("Endpoint tokens revoked."); }).catch(() => {})}>Revoke Endpoint Token</button>
-          </>}
+  async function deleteDeployment() {
+    if (!deployment || deletePending) return;
+    setDeletePending(true);
+    setDeleteError("");
+    try {
+      await command({ type: "studio.delete", id: deployment.id }, { quiet: true });
+      toast.success(`Deleted ${deployment.name}`);
+      setConfirmDelete(false);
+      setSelected("");
+      setToken("");
+      setNotice("");
+    } catch (problem) {
+      setDeleteError(problem instanceof Error ? problem.message : "Could not delete deployment.");
+    } finally {
+      setDeletePending(false);
+    }
+  }
+
+  if (deployment && editing) {
+    return (
+      <>
+        <Button kind="quiet" onClick={() => setEditing(false)}><ArrowLeft /> Back to deployment</Button>
+        <Studio
+          initial={deployment}
+          onSaved={() => toast.success("Configuration saved")}
+          onDeleted={() => { setEditing(false); setSelected(""); }}
+        />
+      </>
+    );
+  }
+
+  if (deployment) {
+    const curlSnippet = deployment.url
+      ? `curl -X POST "${deployment.url}" \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer ${token || "<YOUR_ENDPOINT_TOKEN>"}" \\\n  -d '{"Format":"text","Subformat":"English","Content":"Hello from Verbind"}'`
+      : "";
+
+    return (
+      <>
+        <Button kind="quiet" onClick={() => { setSelected(""); setToken(""); setNotice(""); }}>
+          <ArrowLeft /> Deployments
+        </Button>
+        <div className="page-heading">
+          <div className="agent-inline">
+            <h1>{deployment.name}</h1>
+            <StatusBadge>{state(deployment)}</StatusBadge>
+          </div>
+          {agent && (
+            <Button
+              kind="primary"
+              disabled={deployment.paused}
+              onClick={() => void addAgent(agent.id).then(() => router.push("/workspace")).catch(() => {})}
+            >
+              Open in Workbench <ArrowRight />
+            </Button>
+          )}
         </div>
-      </aside>
-    </div>
-  </>;
-  return <>
-    <div className="page-heading"><h1>Deployments</h1><Link className="button" href="/workspace/studio"><Plus /> New Endpoint</Link></div>
-    <div className="filter-bar"><label className="field-icon grow"><Search size={16} /><input aria-label="Search endpoints" placeholder="Search endpoints" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <select aria-label="Deployment status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">Status: All</option><option>Draft</option><option>Live</option><option>Paused</option></select>
-    </div>
-    {entries.length ? <div className="table-wrap"><table className="workspace-table"><thead><tr><th>Endpoint</th><th>Type</th><th>Status</th><th>Last updated</th></tr></thead><tbody>
-      {entries.map((item) => <tr key={item.id}><td><button className="table-item" onClick={() => setSelected(item.id)}><span><strong>{item.name}</strong><small className="mono">{item.url ?? "Unpublished"}</small></span></button></td><td>{item.kind}</td><td><Status>{state(item)}</Status></td><td>{new Date(item.updated).toLocaleDateString()}</td></tr>)}
-    </tbody></table></div> : <Empty title="No matching endpoints" detail="Create a Hosted Agent or REST Gateway in Endpoint Studio." />}
-  </>;
+
+        <div className="content-split">
+          <div className="panel-stack">
+            <section className="panel">
+              <h2>Published Endpoint</h2>
+              {deployment.url ? (
+                <>
+                  <p className="value-block mono">{deployment.url}</p>
+                  <div className="card-actions">
+                    <CopyButton value={deployment.url} label="Copy URL" />
+                    <CopyButton value={curlSnippet} label="Copy cURL" />
+                  </div>
+                </>
+              ) : (
+                <p className="muted">Run a live test in Studio to publish this draft.</p>
+              )}
+              {token && (
+                <div className="info-block">
+                  <strong>Endpoint token · shown once</strong>
+                  <Code value={token} />
+                  <CopyButton value={token} label="Copy token" />
+                </div>
+              )}
+              {notice && <p role="status" className="success-text">{notice}</p>}
+            </section>
+
+            <section className="panel">
+              <h2>Configuration</h2>
+              <dl className="details-list">
+                <div><dt>Deployment type</dt><dd>{deployment.kind}</dd></div>
+                <div><dt>Draft revision</dt><dd>{deployment.revision}</dd></div>
+                {deployment.provider && <div><dt>Model</dt><dd>{deployment.provider}</dd></div>}
+                {deployment.target && <div><dt>Target Webhook</dt><dd>{deployment.target}</dd></div>}
+                <div><dt>Formats</dt><dd>{deployment.formats.join(" · ")}</dd></div>
+              </dl>
+            </section>
+
+            {Boolean(deployment.releases?.length) && (
+              <section className="panel">
+                <h2>Revision History</h2>
+                <ul className="line-list">
+                  {deployment.releases?.map((release) => (
+                    <li key={release.number}>
+                      <span>Release {release.number} · Revision {release.revision}</span>
+                      {deployment.release === release.number ? (
+                        <StatusBadge>Active</StatusBadge>
+                      ) : (
+                        <Button
+                          size="small"
+                          onClick={() => void command({ type: "studio.rollback", id: deployment.id, release: release.number }).then(() => toast.success(`Rolled back to release ${release.number}`)).catch(() => {})}
+                        >
+                          Roll back
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+
+          <aside className="panel aside-note">
+            <h2>Endpoint Controls</h2>
+            <div className="panel-stack">
+              <Button onClick={() => setEditing(true)}>Edit Configuration</Button>
+              {deployment.release && (
+                <>
+                  <Button
+                    kind="primary"
+                    onClick={() => void command({ type: "studio.pause", id: deployment.id, paused: !deployment.paused }).then(() => toast.success(deployment.paused ? "Endpoint resumed" : "Endpoint paused")).catch(() => {})}
+                  >
+                    {deployment.paused ? "Resume Endpoint" : "Pause Endpoint"}
+                  </Button>
+                  <Button
+                    onClick={() => void command({ type: "studio.token", id: deployment.id }).then(({ token: fresh }) => { setToken(fresh ?? ""); setNotice("Previous tokens revoked."); toast.success("Endpoint token rotated"); }).catch(() => {})}
+                  >
+                    Rotate Endpoint Token
+                  </Button>
+                  <Button
+                    onClick={() => void command({ type: "studio.token", id: deployment.id, revokeOnly: true }).then(() => { setToken(""); setNotice("Endpoint tokens revoked."); toast.success("Endpoint tokens revoked"); }).catch(() => {})}
+                  >
+                    Revoke Endpoint Token
+                  </Button>
+                </>
+              )}
+              {!workspace.guest && (
+                <Button kind="danger-quiet" onClick={() => { setDeleteError(""); setConfirmDelete(true); }}>
+                  <Trash2 size={14} /> Delete Deployment
+                </Button>
+              )}
+            </div>
+          </aside>
+        </div>
+
+        {confirmDelete && (
+          <ConfirmDialog
+            title={`Delete ${deployment.name}?`}
+            description="This permanently removes the deployment, its published NLIP endpoint, tokens, and revision history."
+            confirmLabel="Delete deployment"
+            danger
+            pending={deletePending}
+            error={deleteError}
+            onConfirm={() => void deleteDeployment()}
+            onClose={() => { if (!deletePending) setConfirmDelete(false); }}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div className="page-heading">
+        <h1>Deployments</h1>
+        <Link className="button" href="/workspace/studio"><Plus /> New Endpoint</Link>
+      </div>
+      <div className="filter-bar">
+        <SearchInput label="Search endpoints" placeholder="Search endpoints" value={query} onChange={setQuery} />
+        <select aria-label="Deployment status" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="">Status: All</option>
+          <option>Draft</option>
+          <option>Live</option>
+          <option>Paused</option>
+        </select>
+      </div>
+      {entries.length ? (
+        <div className="table-wrap">
+          <table className="workspace-table">
+            <thead><tr><th>Endpoint</th><th>Type</th><th>Status</th><th>Last updated</th></tr></thead>
+            <tbody>
+              {entries.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <button className="table-item" onClick={() => setSelected(item.id)}>
+                      <span><strong>{item.name}</strong><small className="mono">{item.url ?? "Unpublished"}</small></span>
+                    </button>
+                  </td>
+                  <td>{item.kind}</td>
+                  <td><StatusBadge>{state(item)}</StatusBadge></td>
+                  <td>{new Date(item.updated).toLocaleDateString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <Empty title="No matching endpoints" detail="Create a Hosted Agent or REST Gateway in Endpoint Studio." />
+      )}
+    </>
+  );
 }
 
-const state = (deployment: Deployment) => !deployment.release ? "Draft" : deployment.paused ? "Paused" : "Live";
+const state = (deployment: Deployment) => (!deployment.release ? "Draft" : deployment.paused ? "Paused" : "Live");

@@ -32,10 +32,12 @@ export function PublicMenu({ dark = false }: { dark?: boolean }) {
       {open && (
         <nav id="public-menu-links" aria-label="Site">
           <Link href="/workspace" onClick={() => setOpen(false)}>Workbench</Link>
+          <Link href="/workspace/directory" onClick={() => setOpen(false)}>Directory</Link>
           <Link href="/workspace/studio" onClick={() => setOpen(false)}>Endpoint Studio</Link>
           <Link href="/#protocol" onClick={() => setOpen(false)}>Protocol</Link>
-          <Link href="/demo" onClick={() => setOpen(false)}>Explore the demo</Link>
-          <Link href="/sign-in" onClick={() => setOpen(false)}>Sign in</Link>
+          <Link href="/ethics" onClick={() => setOpen(false)}>Ethics</Link>
+          <Link href="/demo" onClick={() => setOpen(false)}>Explore The Demo</Link>
+          <Link href="/sign-in" onClick={() => setOpen(false)}>Sign In</Link>
         </nav>
       )}
     </div>

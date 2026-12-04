@@ -2,49 +2,191 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 7px;
   min-height: var(--size-control);
-  padding: 0 16px;
+  padding: 0 13px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--ink);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: var(--weight-control);
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--time-fast), border-color var(--time-fast);
+  box-shadow: var(--shadow-control);
+  transition:
+    background-color var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out),
+    color var(--dur-hover) var(--ease-out),
+    box-shadow var(--dur-hover) var(--ease-out),
+    transform var(--dur-press) var(--ease-out);
 }
-.button svg, .icon-button svg { width: 16px; height: 16px; }
-.button:hover:not(:disabled), .icon-button:hover:not(:disabled) { background-color: var(--selected); }
-.button-primary { border-color: var(--action-ink); background: var(--action-ink); color: var(--panel); border-radius: var(--radius-pill); }
-.button-primary:hover:not(:disabled) { background-color: var(--action-hover); border-color: var(--action-hover); }
-.button-white { color: var(--ink); background: var(--panel); border-color: var(--panel); border-radius: var(--radius-pill); }
-.button-inverse { color: var(--panel); border-color: #ffffff4d; border-radius: var(--radius-pill); background: transparent; }
-.button-inverse:hover:not(:disabled) { background-color: #ffffff16; }
-.button-quiet { border-color: transparent; background: transparent; }
-.button-small { min-height: var(--size-control-small); padding: 0 11px; font-size: 13px; }
+/* Optical balance: tighten icon-side padding slightly when paired with text */
+.button:has(> svg:first-child:not(:last-child)) { padding-left: 11px; }
+.button:has(> svg:last-child:not(:first-child)) { padding-right: 11px; }
+.button svg, .icon-button svg { width: 15px; height: 15px; }
+.button:hover:not(:disabled), .icon-button:hover:not(:disabled) {
+  background-color: var(--selected);
+  border-color: var(--rule-strong);
+}
+.button:active:not(:disabled), .icon-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.button-primary {
+  border-color: var(--action-ink);
+  background: var(--action-ink);
+  color: var(--panel);
+  border-radius: var(--radius-control);
+}
+.button-primary:hover:not(:disabled) {
+  background-color: var(--action-hover);
+  border-color: var(--action-hover);
+}
+.landing .button-primary,
+.auth-shell .button-primary { border-radius: var(--radius-pill); }
+.button-white {
+  color: var(--ink);
+  background: var(--panel);
+  border-color: var(--panel);
+  border-radius: var(--radius-pill);
+}
+.button-inverse {
+  color: var(--panel);
+  border-color: #ffffff4d;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: none;
+}
+.button-inverse:hover:not(:disabled) { background-color: #ffffff16; border-color: #ffffff70; }
+.button-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+}
+.button-quiet:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: transparent;
+  background-color: var(--selected);
+}
+.button-danger {
+  color: var(--panel);
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.button-danger:hover:not(:disabled) {
+  color: var(--panel);
+  background: #961c2a;
+  border-color: #961c2a;
+}
+.button-danger-quiet {
+  color: var(--danger);
+  background: var(--panel);
+  border-color: var(--rule);
+}
+.button-danger-quiet:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border-color: #e6bcc2;
+}
+.button-small { min-height: var(--size-control-small); padding: 0 10px; font-size: 12.5px; gap: 6px; }
+.button-small:has(> svg:first-child:not(:last-child)) { padding-left: 8px; }
+.button-small:has(> svg:last-child:not(:first-child)) { padding-right: 8px; }
+.button-small svg { width: 14px; height: 14px; }
+.button-large { min-height: var(--size-control-large); padding: 0 16px; font-size: 14px; }
 .button-wide { width: 100%; }
-.icon-button { width: var(--size-control); padding: 0; border-color: transparent; background: transparent; }
-.icon-button svg { width: 19px; height: 19px; }
-
-.field-label { display: grid; gap: 7px; min-width: 0; color: var(--ink); font-size: 14px; font-weight: var(--weight-control); }
-.field-hint { color: var(--muted); font-size: 12px; font-weight: var(--weight-control); line-height: 1.4; }
-.field-label input, .field-label textarea, .field-label select, .filter-bar select, .mapping-row input, .mapping-row select, .transfer-parties select {
-  width: 100%; min-width: 0; min-height: 40px; padding: 8px 11px; border: 1px solid var(--rule); border-radius: var(--radius-control); background: var(--field); color: var(--ink); font-weight: var(--weight-control);
+.icon-button {
+  width: var(--size-control);
+  min-height: var(--size-control);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
 }
-.field-label textarea { min-height: 90px; resize: vertical; }
-.field-icon { display: flex; align-items: center; gap: 9px; min-height: var(--size-control); min-width: 0; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--radius-control); background: var(--panel); color: var(--muted); }
-.field-icon input { min-height: inherit; width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--ink); outline: 0; }
-.field-icon:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
-input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
-.stack-form { display: grid; gap: 16px; }
-.form-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.icon-button:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: transparent;
+  background-color: var(--selected);
+}
+.icon-button svg { width: 17px; height: 17px; }
+.icon-button-small { width: var(--size-control-small); min-height: var(--size-control-small); }
+.icon-button-small svg { width: 15px; height: 15px; }
+.icon-button-danger:hover:not(:disabled) { color: var(--danger); background-color: var(--danger-bg); }
 
-.file-drop-field { display: grid; gap: 7px; min-width: 0; }
-.file-drop { display: grid; place-items: center; justify-content: stretch; gap: 6px; min-height: 128px; padding: 15px; border: 1px dashed color-mix(in srgb, var(--accent) 28%, var(--rule)); border-radius: var(--radius-panel); background: var(--field); color: var(--ink); text-align: center; }
-.file-drop:hover:not(:disabled), .file-drop-active { border-color: var(--accent); background: var(--selected); }
-.file-drop strong span { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-.file-drop-icon { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 2px; border-radius: var(--radius-control); color: var(--accent); background: var(--selected); }
+.field-label { display: grid; gap: 6px; min-width: 0; color: var(--ink); font-size: 13.5px; font-weight: var(--weight-control); }
+.field-hint { color: var(--muted); font-size: 12px; font-weight: var(--weight-body); line-height: 1.4; }
+.field-label input, .field-label textarea, .field-label select, .filter-bar select, .mapping-row input, .mapping-row select, .transfer-parties select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--size-control);
+  padding: 7px 11px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  background-color: var(--field);
+  color: var(--ink);
+  font-weight: var(--weight-control);
+  transition: border-color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.field-label input:hover, .field-label textarea:hover, .field-label select:hover, .filter-bar select:hover {
+  border-color: var(--rule-strong);
+}
+.field-label select, .filter-bar select, .mapping-row select, .transfer-parties select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23666670' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 15px 15px;
+}
+.field-label textarea { min-height: 88px; resize: vertical; }
+.field-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--size-control);
+  min-width: 0;
+  padding: 0 11px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--muted);
+  transition: border-color var(--dur-hover) var(--ease-out);
+}
+.field-icon:hover { border-color: var(--rule-strong); }
+.field-icon input { min-height: inherit; width: 100%; min-width: 0; border: 0; padding: 0; background: transparent; color: var(--ink); outline: 0; }
+.field-icon:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; border-color: var(--focus); }
+input::placeholder, textarea::placeholder { color: var(--subtle); opacity: 1; }
+.stack-form { display: grid; gap: 14px; }
+.form-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+
+.file-drop-field { display: grid; gap: 6px; min-width: 0; }
+.file-drop {
+  display: grid;
+  place-items: center;
+  justify-content: stretch;
+  gap: 6px;
+  min-height: 120px;
+  padding: 14px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: var(--radius-panel);
+  background: var(--field);
+  color: var(--ink);
+  text-align: center;
+  transition: border-color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.file-drop:hover:not(:disabled), .file-drop-active { border-color: var(--action-ink); background: var(--selected); }
+.file-drop strong span { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.file-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 2px;
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  background: var(--selected);
+}
