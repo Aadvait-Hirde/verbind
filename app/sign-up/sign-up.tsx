@@ -7,9 +7,8 @@ import { useState, type FormEvent } from "react";
 import { authClient } from "@/utils/auth-client";
 import { type SocialProvider } from "@/utils/auth-config";
 import { Brand, BrandImage } from "../_components/brand";
+import { OAuthProviders, providerNames } from "../_components/oauth-providers";
 import { PublicMenu } from "../_components/public-menu";
-
-const providerNames = { google: "Google", apple: "Apple", microsoft: "Microsoft", github: "GitHub" };
 
 export function SignUp({
   providers = [],
@@ -207,17 +206,8 @@ export function SignUp({
             </form>
           )}
 
-          {!sent && providers.length > 0 && (
-            <div className="auth-providers">
-              <p>Or continue with</p>
-              <div>
-                {providers.map((provider) => (
-                  <button type="button" key={provider} className="button" disabled={pending} onClick={() => void signUpWith(provider)}>
-                    {providerNames[provider]}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {!sent && (
+            <OAuthProviders providers={providers} pending={pending} onSelect={(provider) => void signUpWith(provider)} />
           )}
 
           {error && <p role="alert" className="form-error">{error} <Link href="/demo">Explore the demo</Link></p>}

@@ -1,15 +1,49 @@
-export const socialProviderIds = ["google", "apple", "microsoft", "github"] as const;
+export const socialProviderIds = ["google", "github", "microsoft", "apple"] as const;
 export type SocialProvider = (typeof socialProviderIds)[number];
 
 export function getSocialProviders() {
-  return Object.fromEntries(
-    socialProviderIds.flatMap((id) => {
-      const prefix = id.toUpperCase();
-      const clientId = process.env[`${prefix}_CLIENT_ID`];
-      const clientSecret = process.env[`${prefix}_CLIENT_SECRET`];
-      return clientId && clientSecret ? [[id, { clientId, clientSecret }]] : [];
-    }),
-  ) as Partial<Record<SocialProvider, { clientId: string; clientSecret: string }>>;
+  const providers: {
+    google?: { clientId: string; clientSecret: string; prompt?: "select_account" };
+    github?: { clientId: string; clientSecret: string };
+    microsoft?: { clientId: string; clientSecret: string; tenantId?: string; prompt?: "select_account" };
+    apple?: { clientId: string; clientSecret: string; appBundleIdentifier?: string };
+  } = {};
+
+  const googleId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const googleSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  if (googleId && googleSecret) {
+    providers.google = { clientId: googleId, clientSecret: googleSecret, prompt: "select_account" };
+  }
+
+  const githubId = process.env.GITHUB_CLIENT_ID?.trim();
+  const githubSecret = process.env.GITHUB_CLIENT_SECRET?.trim();
+  if (githubId && githubSecret) {
+    providers.github = { clientId: githubId, clientSecret: githubSecret };
+  }
+
+  const microsoftId = process.env.MICROSOFT_CLIENT_ID?.trim();
+  const microsoftSecret = process.env.MICROSOFT_CLIENT_SECRET?.trim();
+  if (microsoftId && microsoftSecret) {
+    providers.microsoft = {
+      clientId: microsoftId,
+      clientSecret: microsoftSecret,
+      tenantId: process.env.MICROSOFT_TENANT_ID?.trim() || "common",
+      prompt: "select_account",
+    };
+  }
+
+  const appleId = process.env.APPLE_CLIENT_ID?.trim();
+  const appleSecret = process.env.APPLE_CLIENT_SECRET?.trim();
+  if (appleId && appleSecret) {
+    const appBundleIdentifier = process.env.APPLE_APP_BUNDLE_IDENTIFIER?.trim();
+    providers.apple = {
+      clientId: appleId,
+      clientSecret: appleSecret,
+      ...(appBundleIdentifier ? { appBundleIdentifier } : {}),
+    };
+  }
+
+  return providers;
 }
 
 export type EmailDelivery =

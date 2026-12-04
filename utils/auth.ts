@@ -106,6 +106,12 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 8,
   },
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ["google", "github", "microsoft", "apple"],
+    },
+  },
   socialProviders: getSocialProviders(),
   trustedOrigins: getTrustedOrigins(),
   plugins: emailDelivery
