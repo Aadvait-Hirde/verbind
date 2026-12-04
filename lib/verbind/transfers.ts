@@ -4,7 +4,7 @@ import { agentEndpoints, canvasEdges, capabilitySnapshots, consentDecisions, con
 import { defaultConsentPolicies, type Command, type Envelope, type Proposal } from "./contracts";
 import { AppError, required } from "./errors";
 import { digest, type Actor, type Tx } from "./identity";
-import { enqueue, queue } from "./queue";
+import { enqueue, queue, wakeRuntime } from "./queue";
 import { addEvent, connectedEndpoint, lockSession } from "./session";
 import { fieldPath } from "./mapping";
 
@@ -101,7 +101,7 @@ export async function decideTransfer(actor: Actor, command: Extract<Command, { t
     if (policies.transfer === "deny") throw new AppError(403, "Cross-agent transfers are blocked by your workspace consent rules.");
   }
   const boss = command.decision === "deny" ? null : await queue();
-  return db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
     const session = await lockSession(tx, actor, command.sessionId);
     const [proposal] = await tx.select().from(transferProposals).where(and(
       eq(transferProposals.sessionId, session.id), eq(transferProposals.id, command.proposalId),
@@ -141,6 +141,8 @@ export async function decideTransfer(actor: Actor, command: Extract<Command, { t
     await enqueue(tx, required(boss), run.id);
     return { id: proposal.id, runId: run.id };
   });
+  if (outcome.runId) wakeRuntime(outcome.runId);
+  return outcome;
 }
 
 export async function assertDispatchConsent(tx: Tx, run: typeof runs.$inferSelect, endpoint: typeof agentEndpoints.$inferSelect, sending = false) {

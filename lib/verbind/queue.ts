@@ -26,3 +26,16 @@ export async function enqueue(tx: Tx, boss: PgBoss, runId: string, delaySeconds 
   const name = result?.kind === "Hosted Agent" ? modelQueue : result?.kind === "REST Gateway" ? gatewayQueue : queueName;
   await boss.send(name, { runId }, { db: fromDrizzle(tx, sql), startAfter: delaySeconds });
 }
+
+export function wakeRuntime(runId: string) {
+  const base = process.env.VERBIND_RUNTIME_URL;
+  const secret = process.env.VERBIND_RUNTIME_SECRET;
+  if (!base || !secret) return;
+  void fetch(new URL("/internal/run", base), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret}` },
+    body: JSON.stringify({ runId }),
+    signal: AbortSignal.timeout(1500),
+    cache: "no-store",
+  }).catch(() => {});
+}

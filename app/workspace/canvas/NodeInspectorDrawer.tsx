@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowRight, ExternalLink, KeyRound, Loader2, RefreshCw, Send, Trash2, X } from "lucide-react";
+import { ArrowRight, ExternalLink, FileText, KeyRound, Loader2, RefreshCw, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { FileDrop } from "../../design-system/file-drop";
 import { Button, Field, FormatTag, IconButton, Select, StatusBadge } from "../../design-system/primitives";
 import { waitForRun } from "../api";
 import { fileMessage, RenderPart } from "../artifacts";
@@ -294,9 +295,29 @@ function RunComposer({ agent, onResult }: { agent: Agent; onResult: () => void }
         </Field>
       )}
       {agent.formats.includes("binary") && (
-        <Field label="Attach file">
-          <input type="file" onChange={(event) => { setFile(event.target.files?.[0]); setConfirmed(false); }} />
-        </Field>
+        file ? (
+          <div className="field-label">
+            <span>Attach File</span>
+            <div className="attached-file-pill">
+              <FileText size={15} aria-hidden="true" />
+              <div className="attached-file-copy">
+                <strong>{file.name}</strong>
+                <small>{Math.max(1, Math.ceil(file.size / 1024))} KB</small>
+              </div>
+              <IconButton size="small" aria-label="Remove attachment" onClick={() => { setFile(undefined); setConfirmed(false); }}>
+                <X size={14} />
+              </IconButton>
+            </div>
+          </div>
+        ) : (
+          <FileDrop
+            label="Attach File"
+            hint="PDF, image, audio, or document · up to 3.5 MB"
+            accept=".pdf,image/*,audio/*,.txt,.json,.csv"
+            disabled={pending}
+            onFiles={(files) => { setFile(files[0]); setConfirmed(false); }}
+          />
+        )
       )}
       {workspace.profile.name && (
         <label className="drawer-checkbox">

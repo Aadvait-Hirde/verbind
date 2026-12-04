@@ -5,6 +5,7 @@ import { Globe, Maximize, Plus, Workflow } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Agent, Format } from "../model";
 import { useWorkspace } from "../state";
+import { AgentIcon } from "../ui";
 
 export function CanvasCommandPalette({
   open,
@@ -27,7 +28,7 @@ export function CanvasCommandPalette({
   onFitView: () => void;
   onOpenConnectDialog: (draftUrl?: string) => void;
 }) {
-  const { workspace, session } = useWorkspace();
+  const { workspace } = useWorkspace();
   const [search, setSearch] = useState("");
 
   useEffect(() => {
@@ -41,7 +42,6 @@ export function CanvasCommandPalette({
 
   if (!open) return null;
 
-  const connectedIds = new Set(session.agents.map((a) => a.id));
   const candidates = workspace.directory.filter((agent) => {
     if (filterFormat && !agent.formats.includes(filterFormat)) return false;
     return true;
@@ -81,30 +81,21 @@ export function CanvasCommandPalette({
           )}
 
           {candidates.length > 0 && (
-            <Command.Group heading={filterFormat ? `Compatible with ${filterFormat}` : "Workspace Agents"}>
-              {candidates.map((agent) => {
-                const alreadyOnCanvas = connectedIds.has(agent.id);
-                return (
-                  <Command.Item
-                    key={agent.id}
-                    value={`${agent.name} ${agent.description} ${agent.transport} ${agent.formats.join(" ")}`}
-                    onSelect={() => {
-                      onSelectAgent(agent, dropPosition);
-                      setSearch("");
-                      onClose();
-                    }}
-                  >
-                    <Globe size={15} aria-hidden="true" />
-                    <div className="cmdk-item-copy">
-                      <strong>{agent.name}</strong>
-                      <small>{agent.description || agent.url}</small>
-                    </div>
-                    <span className="cmdk-item-meta mono">
-                      {alreadyOnCanvas ? "On canvas" : agent.transport}
-                    </span>
-                  </Command.Item>
-                );
-              })}
+            <Command.Group heading={filterFormat ? `Compatible With ${filterFormat}` : "Workspace Agents"}>
+              {candidates.map((agent) => (
+                <Command.Item
+                  key={agent.id}
+                  value={`${agent.name} ${agent.description} ${agent.transport} ${agent.formats.join(" ")}`}
+                  onSelect={() => {
+                    onSelectAgent(agent, dropPosition);
+                    setSearch("");
+                    onClose();
+                  }}
+                >
+                  <AgentIcon name={agent.name} size={18} />
+                  <span className="cmdk-item-name">{agent.name}</span>
+                </Command.Item>
+              ))}
             </Command.Group>
           )}
 
@@ -120,7 +111,7 @@ export function CanvasCommandPalette({
                 }}
               >
                 <Plus size={15} aria-hidden="true" />
-                <span>Connect custom endpoint…</span>
+                <span>Connect Custom Endpoint…</span>
               </Command.Item>
               <Command.Item
                 value="tidy up auto arrange layout"
@@ -131,7 +122,7 @@ export function CanvasCommandPalette({
                 }}
               >
                 <Workflow size={15} aria-hidden="true" />
-                <span>Tidy up layout</span>
+                <span>Tidy Up Layout</span>
               </Command.Item>
               <Command.Item
                 value="fit view center agents"
@@ -142,7 +133,7 @@ export function CanvasCommandPalette({
                 }}
               >
                 <Maximize size={15} aria-hidden="true" />
-                <span>Fit agents to view</span>
+                <span>Fit Agents To View</span>
               </Command.Item>
             </Command.Group>
           )}

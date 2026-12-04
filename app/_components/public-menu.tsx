@@ -37,6 +37,7 @@ export function PublicMenu({ dark = false }: { dark?: boolean }) {
           <Link href="/demo" onClick={() => setOpen(false)}>Demo</Link>
           <Link href="/ethics" onClick={() => setOpen(false)}>Ethics</Link>
           <Link href="/sign-in" onClick={() => setOpen(false)}>Sign In</Link>
+          <Link href="/sign-up" onClick={() => setOpen(false)}>Sign Up</Link>
         </nav>
       )}
     </div>

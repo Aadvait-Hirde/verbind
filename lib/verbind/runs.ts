@@ -8,7 +8,7 @@ import { AppError, required } from "./errors";
 import { credentialHeaders, openSecret, seal, type Actor } from "./identity";
 import { exchange, mapParts, scrubEnvelope, scrubValue, validateEnvelope } from "./protocol";
 import { takeQuota } from "./quotas";
-import { enqueue, queue } from "./queue";
+import { enqueue, queue, wakeRuntime } from "./queue";
 import { addEvent, connectedEndpoint, lockSession } from "./session";
 import { sdkEnvelope } from "./sdk";
 import { insertMessage, prepareParts, readArtifact, readMessage } from "./storage";
@@ -49,7 +49,7 @@ export async function createRun(actor: Actor, command: StartRun) {
   if (previous) return previous.id;
   await takeQuota(`workspace-run:${actor.workspaceId}`, actor.guest ? 20 : 90);
   const prepared = await prepareParts(actor.workspaceId, envelope);
-  return db.transaction(async (tx) => {
+  const runId = await db.transaction(async (tx) => {
     const session = await lockSession(tx, actor, command.sessionId);
     const { endpoint } = await connectedEndpoint(tx, session.id, command.endpointId);
     const active = await tx.select({ id: runs.id }).from(runs).where(and(eq(runs.sessionId, session.id), inArray(runs.status, ["queued", "sending"]))).limit(12);
@@ -64,6 +64,8 @@ export async function createRun(actor: Actor, command: StartRun) {
     await enqueue(tx, boss, run.id);
     return run.id;
   });
+  wakeRuntime(runId);
+  return runId;
 }
 
 async function claimRun(runId: string) {

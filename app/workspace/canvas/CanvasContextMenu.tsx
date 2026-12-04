@@ -2,12 +2,12 @@
 
 import { GitFork, Maximize, Play, Plus, SlidersHorizontal, Trash2, Unplug, Workflow } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { Agent, Proposal } from "../model";
+import type { Agent } from "../model";
 
 export type ContextMenuTarget =
   | { kind: "pane"; x: number; y: number; flowPos: { x: number; y: number } }
   | { kind: "node"; x: number; y: number; agent: Agent; hasResult: boolean; hasEdges: boolean }
-  | { kind: "edge"; x: number; y: number; edgeId: string; format: string; pendingProposal?: Proposal };
+  | { kind: "edge"; x: number; y: number; edgeId: string; format: string };
 
 export function CanvasContextMenu({
   target,
@@ -21,7 +21,6 @@ export function CanvasContextMenu({
   onDisconnectEdges,
   onDisconnectNode,
   onRemoveEdge,
-  onReviewProposal,
 }: {
   target: ContextMenuTarget;
   onClose: () => void;
@@ -34,7 +33,6 @@ export function CanvasContextMenu({
   onDisconnectEdges: (agent: Agent) => void;
   onDisconnectNode: (agent: Agent) => void;
   onRemoveEdge: (edgeId: string) => void;
-  onReviewProposal: (proposal: Proposal) => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -90,16 +88,9 @@ export function CanvasContextMenu({
       )}
 
       {target.kind === "edge" && (
-        <>
-          {target.pendingProposal && (
-            <button role="menuitem" onClick={() => { onReviewProposal(target.pendingProposal!); onClose(); }}>
-              <GitFork size={14} aria-hidden="true" /> Review pending transfer
-            </button>
-          )}
-          <button role="menuitem" className="context-menu-danger" onClick={() => { onRemoveEdge(target.edgeId); onClose(); }}>
-            <Trash2 size={14} aria-hidden="true" /> Remove {target.format} route
-          </button>
-        </>
+        <button role="menuitem" className="context-menu-danger" onClick={() => { onRemoveEdge(target.edgeId); onClose(); }}>
+          <Trash2 size={14} aria-hidden="true" /> Remove {target.format} route
+        </button>
       )}
 
       {target.kind === "pane" && (

@@ -404,10 +404,6 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
     action({ type: "result", result });
   }, [action]);
 
-  const handleReviewProposal = useCallback((proposal: Proposal) => {
-    action({ type: "suggestion", proposal });
-  }, [action]);
-
   const graph = useMemo(() => {
     const positions = new Map(session.nodes.map((node) => [node.endpointId, node]));
     const results = new Map<string, Result>();
@@ -480,7 +476,6 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
 
   const edges = useMemo(() => session.edges.map((edge): FlowRouteEdge => {
     const proposal = proposals.get(edge.id);
-    const pendingProposal = proposal && ["pending", "queued"].includes(proposal.status) ? proposal : undefined;
     return {
       id: edge.id,
       source: edge.sourceId,
@@ -494,12 +489,10 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
       data: {
         format: edge.format,
         status: proposal?.status,
-        pendingProposal,
         onRemove: removeSingleEdge,
-        onReviewProposal: handleReviewProposal,
       },
     };
-  }), [session.edges, proposals, agents, focusedEdge, removeSingleEdge, handleReviewProposal]);
+  }), [session.edges, proposals, agents, focusedEdge, removeSingleEdge]);
 
   const saveView = useCallback((viewport: Viewport) => {
     setZoomPct(Math.round(viewport.zoom * 100));
@@ -755,7 +748,6 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
       y: event.clientY,
       edgeId: edge.id,
       format: edge.data?.format ?? "text",
-      pendingProposal: edge.data?.pendingProposal,
     });
   }, []);
 
@@ -1106,7 +1098,6 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
           }}
           onDisconnectNode={disconnectSingleAgent}
           onRemoveEdge={removeSingleEdge}
-          onReviewProposal={handleReviewProposal}
         />
       )}
 

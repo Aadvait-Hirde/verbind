@@ -3,7 +3,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "../../db";
 import { artifacts, messageParts, nlipMessages } from "../../db/workspace";
 import { type DisplayPart, type Envelope, type Message } from "./contracts";
@@ -98,6 +98,27 @@ export async function displayParts(messageId: string): Promise<DisplayPart[]> {
     Format: part.format, Subformat: part.subformat, Label: part.label ?? undefined, Content: part.content,
     ...(artifact ? { artifact: { id: artifact.id, name: artifact.name, mime: artifact.mime, size: artifact.size } } : {}),
   }));
+}
+
+export async function displayPartsMap(messageIds: string[]): Promise<Map<string, DisplayPart[]>> {
+  const grouped = new Map<string, DisplayPart[]>();
+  if (!messageIds.length) return grouped;
+  const rows = await db.select().from(messageParts).leftJoin(artifacts, eq(messageParts.artifactId, artifacts.id))
+    .where(inArray(messageParts.messageId, messageIds))
+    .orderBy(messageParts.messageId, messageParts.position);
+  for (const { message_parts: part, artifacts: artifact } of rows) {
+    const item: DisplayPart = {
+      Format: part.format,
+      Subformat: part.subformat,
+      Label: part.label ?? undefined,
+      Content: part.content,
+      ...(artifact ? { artifact: { id: artifact.id, name: artifact.name, mime: artifact.mime, size: artifact.size } } : {}),
+    };
+    const list = grouped.get(part.messageId);
+    if (list) list.push(item);
+    else grouped.set(part.messageId, [item]);
+  }
+  return grouped;
 }
 
 export async function readMessage(workspaceId: string, messageId: string, type?: string | null): Promise<Envelope> {

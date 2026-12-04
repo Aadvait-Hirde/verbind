@@ -13,7 +13,7 @@ import { packetOrder } from "./history";
 import { closeSocket } from "./protocol";
 import { createRun } from "./runs";
 import { addEvent, connectedEndpoint, lockSession } from "./session";
-import { displayParts } from "./storage";
+import { displayPartsMap } from "./storage";
 import { projectView, studioCommand } from "./studio";
 import { decideTransfer, proposalView, requestProposal } from "./transfers";
 import { startDemo } from "./demo";
@@ -65,9 +65,11 @@ export async function workspaceSnapshot(actor: Actor, requested?: string | null)
   }
   let selected = sessions.find(({ id }) => id === requested) ?? sessions[0];
   if (requested && !sessions.some(({ id }) => id === requested)) {
-    [selected] = await db.select().from(workSessions).where(and(eq(workSessions.id, requested), eq(workSessions.workspaceId, actor.workspaceId)));
-    if (!selected) throw new AppError(404, "Session not found.");
-    sessions.push(selected);
+    const [found] = await db.select().from(workSessions).where(and(eq(workSessions.id, requested), eq(workSessions.workspaceId, actor.workspaceId)));
+    if (found) {
+      selected = found;
+      sessions.push(found);
+    }
   }
   const snapshots = endpoints.length ? await db.selectDistinctOn([capabilitySnapshots.endpointId]).from(capabilitySnapshots)
     .where(inArray(capabilitySnapshots.endpointId, endpoints.map(({ id }) => id)))
@@ -119,6 +121,7 @@ async function sessionDetail(session: typeof workSessions.$inferSelect, capabili
       .where(scope).orderBy(...packetOrder).limit(150),
     db.select({ id: runs.id, endpointId: runs.endpointId, status: runs.status, error: runs.error }).from(runs).where(scope).orderBy(desc(runs.createdAt)).limit(100),
   ]);
+  const partsByMessage = await displayPartsMap(messages.map(({ id }) => id));
   const agents = connected.map(({ agent_endpoints: endpoint, agent_connections: connection }) => agentView(endpoint, capabilities.get(endpoint.id), connection.status));
   return {
     id: session.id, name: session.name, demo: session.demo, ended: session.ended, sequence: session.eventSequence,
@@ -130,7 +133,7 @@ async function sessionDetail(session: typeof workSessions.$inferSelect, capabili
     grants: grants.map((grant) => ({ id: grant.id, title: grant.title, destination: agents.find(({ id }) => id === grant.destinationId)?.name ?? "Disconnected agent" })),
     proposals: proposals.map((proposal) => proposalView(proposal, grants.some((grant) => grant.sourceId === proposal.sourceId &&
       grant.destinationId === proposal.destinationId && grant.scope === proposal.scope))),
-    results: await Promise.all(messages.map(async ({ type, ...message }) => ({ ...message, type: type ?? undefined, parts: await displayParts(message.id) }))),
+    results: messages.map(({ type, ...message }) => ({ ...message, type: type ?? undefined, parts: partsByMessage.get(message.id) ?? [] })),
     runs: runList,
   };
 }

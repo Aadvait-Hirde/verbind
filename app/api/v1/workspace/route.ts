@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { workSessions } from "@/db/workspace";
+import { nlipMessages, runs, workSessions } from "@/db/workspace";
 import { commandSchema } from "@/lib/verbind/contracts";
 import { history } from "@/lib/verbind/history";
 import { AppError, errorResponse } from "@/lib/verbind/errors";
 import { authenticate, createGuest, guestCookie } from "@/lib/verbind/identity";
 import { takeQuota } from "@/lib/verbind/quotas";
 import { boundedBody } from "@/lib/verbind/request-body";
+import { displayParts } from "@/lib/verbind/storage";
 import { executeCommand, workspaceSnapshot } from "@/lib/verbind/workspace";
 
 export async function GET(request: Request) {
@@ -18,14 +19,32 @@ export async function GET(request: Request) {
     const sessionId = searchParams.get("session");
     const after = searchParams.get("after");
     const panel = searchParams.get("history");
+    const runStatusId = searchParams.get("runStatus");
     if (sessionId && !z.uuid().safeParse(sessionId).success) throw new AppError(400, "Invalid session ID.");
+    if (runStatusId) {
+      if (!z.uuid().safeParse(runStatusId).success) throw new AppError(400, "Invalid run ID.");
+      const [row] = await db.select({ id: runs.id, status: runs.status, error: runs.error, endpointId: runs.endpointId })
+        .from(runs).innerJoin(workSessions, eq(workSessions.id, runs.sessionId))
+        .where(and(eq(runs.id, runStatusId), eq(workSessions.workspaceId, actor.workspaceId)))
+        .limit(1);
+      if (!row) return Response.json({ status: "missing" }, { headers: { "Cache-Control": "no-store" } });
+      if (row.status === "succeeded") {
+        const [message] = await db.select({ id: nlipMessages.id, type: nlipMessages.messageType })
+          .from(nlipMessages).where(and(eq(nlipMessages.runId, row.id), eq(nlipMessages.direction, "RES"))).limit(1);
+        const result = message ? {
+          id: message.id, runId: row.id, endpointId: row.endpointId,
+          type: message.type ?? undefined, parts: await displayParts(message.id),
+        } : undefined;
+        return Response.json({ status: row.status, result }, { headers: { "Cache-Control": "no-store" } });
+      }
+      return Response.json({ status: row.status, error: row.error }, { headers: { "Cache-Control": "no-store" } });
+    }
     if (sessionId && (panel === "events" || panel === "packets")) return Response.json(
       await history(actor, sessionId, panel, searchParams.get("before"), searchParams.get("run")), { headers: { "Cache-Control": "no-store" } },
     );
     if (sessionId && after !== null) {
       const [row] = await db.select({ sequence: workSessions.eventSequence }).from(workSessions).where(and(eq(workSessions.id, sessionId), eq(workSessions.workspaceId, actor.workspaceId)));
-      if (!row) throw new AppError(404, "Session not found.");
-      if (row.sequence === Number(after)) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      if (row && row.sequence === Number(after)) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
     }
     return Response.json(await workspaceSnapshot(actor, sessionId), { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return errorResponse(error); }

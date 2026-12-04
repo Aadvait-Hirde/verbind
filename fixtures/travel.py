@@ -74,6 +74,10 @@ DISCOVERY_DOCS = {
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        # Skip reverse-DNS lookup in BaseHTTPRequestHandler.address_string() which stalls on macOS.
+        return
+
     def send_json(self, status, payload):
         response = json.dumps(payload).encode()
         self.send_response(status)

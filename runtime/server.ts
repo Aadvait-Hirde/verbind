@@ -133,6 +133,14 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/healthz") { json(response, health.ready ? 200 : 503, health); return; }
     if (request.method === "POST" && url.pathname === "/internal/studio-test") { json(response, 200, await studioTest(request)); return; }
     if (request.method === "POST" && url.pathname === "/internal/discover") { json(response, 200, await discover(request)); return; }
+    if (request.method === "POST" && url.pathname === "/internal/run") {
+      internal(request);
+      const parsed = z.object({ runId: z.uuid() }).safeParse(await input(request));
+      if (!parsed.success) throw new AppError(400, "Invalid run ID.");
+      void processRun(parsed.data.runId).catch(() => {});
+      json(response, 202, { accepted: true });
+      return;
+    }
     if (isNlip && ["GET", "POST"].includes(request.method ?? "")) {
       json(response, 200, await publicEndpoint(request, url.pathname.split("/")[2]));
       return;
@@ -166,13 +174,13 @@ server.on("upgrade", (request, socket, head) => {
 async function main() {
   await checkNlipSdk();
   const boss = await queue();
-  await boss.work<{ runId: string }>(queueName, { localConcurrency: 6, batchSize: 8, pollingIntervalSeconds: 0.15 }, async (jobs) => {
+  await boss.work<{ runId: string }>(queueName, { localConcurrency: 6, batchSize: 8, pollingIntervalSeconds: 0.5 }, async (jobs) => {
     await Promise.all(jobs.map((job) => processRun(job.data.runId)));
   });
-  await boss.work<{ runId: string }>(gatewayQueue, { localConcurrency: 4, batchSize: 6, pollingIntervalSeconds: 0.15 }, async (jobs) => {
+  await boss.work<{ runId: string }>(gatewayQueue, { localConcurrency: 4, batchSize: 6, pollingIntervalSeconds: 0.5 }, async (jobs) => {
     await Promise.all(jobs.map((job) => processRun(job.data.runId)));
   });
-  await boss.work<{ runId: string }>(modelQueue, { localConcurrency: 2, pollingIntervalSeconds: 0.25 }, async (jobs) => {
+  await boss.work<{ runId: string }>(modelQueue, { localConcurrency: 2, pollingIntervalSeconds: 0.5 }, async (jobs) => {
     for (const job of jobs) await processRun(job.data.runId);
   });
   if (process.env.VERBIND_ENABLE_FIXTURES === "1") startAmqpFixture();

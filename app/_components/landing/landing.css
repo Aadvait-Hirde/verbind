@@ -91,10 +91,12 @@
   width: calc(32 * var(--artboard));
   aspect-ratio: 1;
   place-items: center;
-  border-radius: calc(9 * var(--artboard));
+  border-radius: calc(8 * var(--artboard));
   background: #f4f1f8;
+  overflow: hidden;
+  flex: none;
 }
-.exchange-agent-logo img { width: 62.5%; height: auto; }
+.exchange-agent-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .exchange-agent header strong { color: #16121d; font-size: calc(16 * var(--artboard)); font-weight: 500; letter-spacing: -.3px; }
 .exchange-agent header small { color: #7d6b99; font: calc(12 * var(--artboard)) var(--mono); }
 .exchange-agent-payload {

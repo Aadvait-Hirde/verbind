@@ -1,9 +1,10 @@
 "use client";
 
-import { FileJson, Globe } from "lucide-react";
+import { FileJson, Globe, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Select } from "../design-system/primitives";
+import { FileDrop } from "../design-system/file-drop";
+import { IconButton, Select } from "../design-system/primitives";
 import { formatSchema, type Format } from "./model";
 import { useWorkspace } from "./state";
 import { Modal } from "./ui";
@@ -74,7 +75,27 @@ export function ConnectDialog() {
           />
         </div>
         <label className="field-label">{transport === "amqp" ? "AMQP address" : "Endpoint URL"}<span className="field-icon"><Globe size={16} /><input value={url} required onChange={(event) => setUrl(event.target.value)} placeholder={transport === "amqp" ? "verbind.transit" : "https://agent.example/nlip"} /></span></label>
-      </> : <label className="field-label"><span className="inline-label"><FileJson size={16} /> Agent manifest</span><input type="file" accept=".json,application/json" required onChange={(event) => setFile(event.target.files?.[0])} /></label>}
+      </> : file ? (
+        <div className="field-label">
+          <span>Agent Manifest</span>
+          <div className="attached-file-pill">
+            <FileJson size={15} aria-hidden="true" />
+            <div className="attached-file-copy">
+              <strong>{file.name}</strong>
+              <small>{Math.max(1, Math.ceil(file.size / 1024))} KB</small>
+            </div>
+            <IconButton size="small" aria-label="Remove manifest" onClick={() => setFile(undefined)}><X size={14} /></IconButton>
+          </div>
+        </div>
+      ) : (
+        <FileDrop
+          label="Agent Manifest"
+          hint="NLIP JSON manifest · up to 128 KB"
+          accept=".json,application/json"
+          disabled={pending}
+          onFiles={(files) => setFile(files[0])}
+        />
+      )}
       {method === "url" && !amqp && webSocket && <label><input type="checkbox" checked={textFrames} onChange={(event) => setTextFrames(event.target.checked)} /> Use JSON text frames</label>}
       {!amqp && <label className="field-label">Bearer token (optional)<input type="password" value={token} autoComplete="off" onChange={(event) => setToken(event.target.value)} /></label>}
       {error && <p className="form-error" role="alert">{error}</p>}

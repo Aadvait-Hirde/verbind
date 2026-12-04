@@ -216,7 +216,7 @@ export function LandingHero() {
       </nav>
       <div className="desktop-auth">
         <Link className="button button-inverse" href="/sign-in">Sign In</Link>
-        <Link className="button button-white" href="/sign-in">Sign Up</Link>
+        <Link className="button button-white" href="/sign-up">Sign Up</Link>
       </div>
       <PublicMenu dark />
     </motion.header>

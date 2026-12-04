@@ -1,4 +1,4 @@
-import { workspaceHeader, type Command, type CommandResult, type Workspace } from "@/lib/verbind/contracts";
+import { workspaceHeader, type Command, type CommandResult, type Result, type Workspace } from "@/lib/verbind/contracts";
 
 export const selectedSessionKey = "verbind-selected-session";
 export const selectedWorkspaceKey = "verbind-selected-workspace";
@@ -42,18 +42,20 @@ export async function getSnapshot(sessionId?: string, after?: number) {
   return read<Workspace>(response);
 }
 
-export async function waitForRun(sessionId: string, runId: string, signal?: AbortSignal) {
+export async function waitForRun(sessionId: string, runId: string, signal?: AbortSignal): Promise<Result | undefined> {
   const deadline = Date.now() + 90_000;
+  const parameters = new URLSearchParams({ session: sessionId, runStatus: runId });
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
-    const snapshot = await getSnapshot(sessionId);
-    const session = snapshot?.sessions.find(({ id }) => id === sessionId);
-    const run = session?.runs.find(({ id }) => id === runId);
-    if (run?.status === "succeeded") return session?.results.find((result) => result.runId === runId);
-    if (run && ["failed", "cancelled", "delivery_unknown"].includes(run.status)) {
-      throw new Error(run.error ?? `Request ${run.status.replaceAll("_", " ")}.`);
+    const response = await fetch(`/api/v1/workspace?${parameters}`, { cache: "no-store", headers: workspaceHeaders(), signal });
+    if (response.ok) {
+      const payload = await response.json() as { status: string; error?: string | null; result?: Result };
+      if (payload.status === "succeeded") return payload.result;
+      if (["failed", "cancelled", "delivery_unknown"].includes(payload.status)) {
+        throw new Error(payload.error ?? `Request ${payload.status.replaceAll("_", " ")}.`);
+      }
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, 220));
+    await new Promise<void>((resolve) => setTimeout(resolve, 120));
   }
   throw new Error("The request is still pending. You can follow it in Activity.");
 }

@@ -1,12 +1,10 @@
 import { createContext, useContext } from "react";
 import type { Edge, Node } from "@xyflow/react";
-import type { Agent, Format, Proposal, Result, Run } from "../model";
+import type { Agent, Format, Result, Run } from "../model";
 
 export type CanvasAction =
-  | { type: "inspect"; agent: Agent; tab?: "run" | "results" | "config" | "packets" }
   | { type: "result"; result: Result }
-  | { type: "transfer"; result: Result; position: number }
-  | { type: "suggestion"; proposal: Proposal };
+  | { type: "transfer"; result: Result; position: number };
 
 export type ConnectingWire = {
   nodeId: string;
@@ -28,9 +26,7 @@ export type AgentNodeData = {
 export type RouteEdgeData = {
   format: Format;
   status?: string;
-  pendingProposal?: Proposal;
   onRemove: (edgeId: string) => void;
-  onReviewProposal: (proposal: Proposal) => void;
 };
 
 export type FlowAgentNode = Node<AgentNodeData, "agent">;

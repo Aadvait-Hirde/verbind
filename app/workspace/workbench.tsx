@@ -105,7 +105,6 @@ function SessionSwitcher({
             <div className="session-switcher-list">
               {workspace.sessions.map((item) => {
                 const active = item.id === session.id;
-                const count = item.agentCount ?? item.agents.length;
                 return (
                   <div key={item.id} className={`session-item-row${active ? " session-item-row-active" : ""}`}>
                     {renamingId === item.id ? (
@@ -132,10 +131,7 @@ function SessionSwitcher({
                           }}
                         >
                           <span className={`session-dot${item.ended ? " session-dot-ended" : ""}`} aria-hidden="true" />
-                          <span className="session-select-copy">
-                            <span className="session-select-name">{item.name}</span>
-                            <span className="session-select-meta">{count} {count === 1 ? "agent" : "agents"}{item.ended ? " · Ended" : ""}</span>
-                          </span>
+                          <span className="session-select-name">{item.name}</span>
                           {active && <Check size={13} strokeWidth={2.1} className="ws-menu-check" aria-hidden="true" />}
                         </button>
                         <span className="session-item-actions">
@@ -417,9 +413,6 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
       )}
       {overlay?.type === "transfer" && (
         <Transfer result={overlay.result} position={overlay.position} close={close} />
-      )}
-      {overlay?.type === "suggestion" && (
-        <Transfer initial={overlay.proposal} close={close} />
       )}
       {confirmAction && (
         <ConfirmDialog
