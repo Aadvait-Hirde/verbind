@@ -47,3 +47,6 @@ next-env.d.ts
 
 # Local Pencil documents and their original design assets
 /design/source/
+
+__pycache__/
+*.pyc

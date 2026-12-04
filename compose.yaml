@@ -39,6 +39,22 @@ services:
     ports:
       - "127.0.0.1:${VERBIND_TRAVEL_PORT:-8091}:8091"
 
+  nlip-concierge:
+    build:
+      context: ./agents/nlip-concierge
+      dockerfile: Dockerfile
+    environment:
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=2)"]
+      interval: 3s
+      timeout: 4s
+      retries: 15
+    ports:
+      - "127.0.0.1:${VERBIND_CONCIERGE_PORT:-8092}:8092"
+
   init:
     build:
       context: .
@@ -65,6 +81,8 @@ services:
         condition: service_completed_successfully
       travel:
         condition: service_started
+      nlip-concierge:
+        condition: service_healthy
 
   web:
     image: ${VERBIND_IMAGE:-localhost/verbind:local}

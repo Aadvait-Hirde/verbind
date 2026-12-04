@@ -48,10 +48,11 @@ async function demoAgent(
       verified: true,
       expiresAt: new Date("2100-01-01"),
     });
-  } else if (endpoint.name !== item.name || endpoint.description !== item.description) {
+  } else if (endpoint.name !== item.name || endpoint.description !== item.description || endpoint.url !== item.url) {
     [endpoint] = await tx.update(agentEndpoints).set({
       name: item.name,
       description: item.description,
+      url: item.url,
     }).where(eq(agentEndpoints.id, endpoint.id)).returning();
   }
   return endpoint;
@@ -165,11 +166,16 @@ export async function startDemo(actor: Actor, commandId: string) {
       transport: "HTTPS",
       formats: ["text", "structured", "binary"],
     });
+    const conciergeUrl =
+      process.env.VERBIND_DEMO_CONCIERGE_URL ||
+      (publicRuntime().startsWith("https://")
+        ? `${publicRuntime()}/concierge/nlip/`
+        : `${fixtureOrigin}/concierge/nlip`);
     const concierge = await demoAgent(tx, actor, {
       key: "concierge",
       name: "OpenAI Concierge",
-      description: "Cross-vendor itinerary synthesis and executive disruption recovery brief",
-      url: `${fixtureOrigin}/concierge/nlip`,
+      description: "Independent official nlip_server (FastAPI / nlip_sdk) concierge for cross-vendor synthesis",
+      url: conciergeUrl,
       transport: "HTTPS",
       formats: ["text", "structured"],
     });

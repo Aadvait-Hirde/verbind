@@ -5,7 +5,7 @@ import rhea from "rhea";
 import { envelopeSchema, plainText } from "../lib/verbind/contracts";
 import { endpointUrl, publiclyRoutable } from "../lib/verbind/egress";
 import { applyMappings } from "../lib/verbind/mapping";
-import { fromAmqpParts, nativeAmqpParts, scrubEnvelope, validateEnvelope } from "../lib/verbind/protocol";
+import { fromAmqpParts, lowercaseEnvelope, nativeAmqpParts, scrubEnvelope, validateEnvelope } from "../lib/verbind/protocol";
 import { boundedBody } from "../lib/verbind/request-body";
 
 test("preserves all six NLIP formats and requires Content", () => {
@@ -61,6 +61,30 @@ test("trace redaction hides tokens, binary bytes and echoed credentials", () => 
   const trace = JSON.stringify(scrubEnvelope(payload, ["private-credential"]));
   for (const secret of ["private-credential", "private-token", "secret-pdf", "secret-key"]) assert.ok(!trace.includes(secret));
   assert.ok(trace.includes("value"));
+});
+
+test("interoperates with official nlip_server lowercase envelopes and null optionals", () => {
+  const fromOfficialServer = {
+    messagetype: null,
+    format: "structured",
+    subformat: "JSON",
+    content: { briefId: "BRF-UA837-NRT", payoutUsd: 450 },
+    label: "Executive Disruption Brief",
+    submessages: [
+      { format: "text", subformat: "english", content: "Recovery brief ready.", label: "Concierge Summary" },
+      { format: "token", subformat: "conversation", content: "tok-abc", label: null },
+    ],
+  };
+  const canonical = validateEnvelope(fromOfficialServer);
+  assert.equal(canonical.Format, "structured");
+  assert.equal(canonical.MessageType, undefined);
+  assert.equal(canonical.Submessages?.length, 2);
+  assert.equal(canonical.Submessages?.[1].Label, undefined);
+
+  const wire = lowercaseEnvelope(canonical);
+  assert.equal(wire.format, "structured");
+  assert.equal(wire.subformat, "JSON");
+  assert.equal(Array.isArray(wire.submessages), true);
 });
 
 test("enforces request body limits without a content length", async () => {

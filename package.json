@@ -1,6 +1,7 @@
 {
   "name": "verbind",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -15,6 +16,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "smoke": "node scripts/smoke.mjs",
     "bench": "node scripts/benchmark.mjs",
+    "sbom:generate": "node scripts/generate-sbom.mjs",
     "storage:init": "tsx scripts/init-storage.ts"
   },
   "dependencies": {

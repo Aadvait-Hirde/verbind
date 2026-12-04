@@ -38,9 +38,24 @@ function readEnvelopeFields(input: unknown, primary = true): unknown {
     const field = envelopeFields.get(key.toLowerCase());
     if (!field || (!primary && (field === "Submessages" || field === "MessageType"))) continue;
     if (Object.hasOwn(fields, field)) throw new AppError(422, "The NLIP envelope has duplicate field names.");
+    if (value === null && (field === "Label" || field === "MessageType" || field === "Submessages")) continue;
     fields[field] = field === "Submessages" && Array.isArray(value) ? value.map((part) => readEnvelopeFields(part, false)) : value;
   }
   return fields;
+}
+
+export function lowercaseEnvelope(envelope: Envelope): Record<string, unknown> {
+  const part = (item: Message) => ({
+    format: item.Format,
+    subformat: item.Subformat,
+    content: item.Content,
+    ...(item.Label !== undefined ? { label: item.Label } : {}),
+  });
+  return {
+    ...(envelope.MessageType ? { messagetype: envelope.MessageType } : {}),
+    ...part(envelope),
+    ...(envelope.Submessages?.length ? { submessages: envelope.Submessages.map(part) } : {}),
+  };
 }
 
 export function scrubEnvelope(input: Envelope, secrets: string[] = []) {
@@ -75,7 +90,15 @@ export async function exchange(endpoint: Endpoint, envelope: Envelope, headers: 
   const operator = endpoint.source === "Demo" || process.env.VERBIND_SELF_HOSTED === "1";
   if (endpoint.transport === "AMQP") return exchangeAmqp(endpoint, envelope, signal);
   if (endpoint.transport === "WebSocket") return exchangeWebSocket(endpoint, envelope, headers, signal, operator, connectionKey);
-  return outboundJson(endpoint.url, { payload: envelope, headers, signal, operator });
+  try {
+    return await outboundJson(endpoint.url, { payload: envelope, headers, signal, operator });
+  } catch (error) {
+    // Official Ecma TC56 nlip_server==0.1.3 validates lowercase Pydantic fields and returns HTTP 422 on PascalCase.
+    if (error instanceof AppError && error.message === "The endpoint returned HTTP 422.") {
+      return outboundJson(endpoint.url, { payload: lowercaseEnvelope(envelope), headers, signal, operator });
+    }
+    throw error;
+  }
 }
 
 const sockets = new Map<string, { socket: WebSocket; timer: NodeJS.Timeout; headers: string }>();
