@@ -1,3 +1,4 @@
+import { Graph, layout } from "@dagrejs/dagre";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
 import {
@@ -173,26 +174,6 @@ export async function startDemo(actor: Actor, commandId: string) {
       formats: ["text", "structured"],
     });
 
-    // Place all 9 nodes in a spacious, pre-arranged 3x3 left-to-right spatial workflow layout
-    const layoutNodes: [typeof united, { x: number; y: number }][] = [
-      [united, { x: 40, y: 40 }],
-      [faa, { x: 40, y: 390 }],
-      ...(bart ? [[bart, { x: 40, y: 740 }] as [typeof united, { x: number; y: number }]] : []),
-      [allianz, { x: 460, y: 40 }],
-      [hilton, { x: 460, y: 390 }],
-      [uber, { x: 460, y: 740 }],
-      [stripe, { x: 880, y: 40 }],
-      [concur, { x: 880, y: 390 }],
-      [concierge, { x: 880, y: 740 }],
-    ];
-
-    for (const [node, pos] of layoutNodes) {
-      await connectEndpoint(tx, session.id, node, pos);
-      await tx.insert(canvasNodes).values({ sessionId: session.id, endpointId: node.id, x: pos.x, y: pos.y })
-        .onConflictDoUpdate({ target: [canvasNodes.sessionId, canvasNodes.endpointId], set: { x: pos.x, y: pos.y } });
-    }
-    await tx.update(workSessions).set({ viewport: null }).where(eq(workSessions.id, session.id));
-
     // Pre-wire realistic typed NLIP data routes across all 9 vendors
     const routePairs: [string, string, Format][] = [
       [united.id, allianz.id, "structured"],
@@ -206,6 +187,25 @@ export async function startDemo(actor: Actor, commandId: string) {
       [stripe.id, concierge.id, "structured"],
       [concur.id, concierge.id, "structured"],
     ];
+
+    // Compute the same clean Dagre LR layout used by the Arrange button as the default
+    const demoNodes = [united, faa, ...(bart ? [bart] : []), allianz, hilton, uber, stripe, concur, concierge];
+    const graphLayout = new Graph({ multigraph: true }).setGraph({ rankdir: "LR", ranksep: 112, nodesep: 44, marginx: 28, marginy: 28 });
+    graphLayout.setDefaultEdgeLabel(() => ({}));
+    for (const node of demoNodes) graphLayout.setNode(node.id, { width: 288, height: 230 });
+    routePairs.forEach(([sourceId, destinationId], index) => {
+      graphLayout.setEdge(sourceId, destinationId, {}, `e${index}`);
+    });
+    layout(graphLayout);
+
+    for (const node of demoNodes) {
+      const box = graphLayout.node(node.id);
+      const pos = { x: Math.round(box.x - box.width / 2), y: Math.round(box.y - box.height / 2) };
+      await connectEndpoint(tx, session.id, node, pos);
+      await tx.insert(canvasNodes).values({ sessionId: session.id, endpointId: node.id, x: pos.x, y: pos.y })
+        .onConflictDoUpdate({ target: [canvasNodes.sessionId, canvasNodes.endpointId], set: { x: pos.x, y: pos.y } });
+    }
+    await tx.update(workSessions).set({ viewport: null }).where(eq(workSessions.id, session.id));
 
     for (const [sourceId, destinationId, format] of routePairs) {
       await tx.insert(canvasEdges).values({

@@ -251,11 +251,11 @@ function Shell({ children }: { children: ReactNode }) {
       >
         <div className="sidebar-brand">
           {collapsed ? (
-            <Link href="/" className="sidebar-mark-link" title="Verbind">
+            <Link href="/workspace" className="sidebar-mark-link" title="Verbind">
               <Image src="/brand/logo-mark-black.png" width={24} height={24} alt="Verbind" unoptimized />
             </Link>
           ) : (
-            <Brand />
+            <Brand href="/workspace" />
           )}
           <IconButton
             size="small"
@@ -340,7 +340,7 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="workspace-main">
         <header className="workspace-header">
           <div className="compact-header">
-            <Brand />
+            <Brand href="/workspace" />
             <WorkspaceDropdown collapsed={false} />
             <IconButton aria-expanded={menuOpen} aria-label="Open workspace menu" onClick={() => setMenuOpen(!menuOpen)}>
               <Menu />

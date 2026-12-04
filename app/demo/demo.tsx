@@ -105,6 +105,7 @@ export function Demo() {
       setProposal(next.proposal);
       setStep(2);
     } catch (problem) {
+      request.current = "";
       setError(problem instanceof Error ? problem.message : "The travel demo could not start.");
     } finally {
       setPending(false);
@@ -163,6 +164,9 @@ export function Demo() {
                 Maya Chen is at SFO Gate G9 waiting for United UA 837 to Tokyo when a mechanical inspection delays departure by 2 hours 45 minutes.
                 Instead of juggling nine separate apps, insurance portals, and expense receipts, Verbind coordinates every vendor agent through one consent-gated workspace.
               </p>
+              <p className="demo-scenario-note">
+                Every service exposes an open NLIP endpoint, either natively or wrapped via Endpoint Studio, while Verbind discovers capabilities, enforces user consent between hops, and audits every packet.
+              </p>
               <div className="demo-launch-wrap">
                 <button
                   type="button"
@@ -220,11 +224,7 @@ export function Demo() {
           {step === 1 && (
             <>
               <div className="demo-scenario-head">
-                <div>
-                  <h2>SFO → Tokyo Disruption Recovery</h2>
-                  <p className="demo-example">United UA 837 · +165 min Delay · Gate G9</p>
-                </div>
-                <span className="status status-neutral">9 NLIP Agents</span>
+                <h2>SFO → Tokyo Disruption Recovery</h2>
               </div>
 
               <div className="demo-chain" role="list" aria-label="Multi-vendor workflow chain">
@@ -255,10 +255,6 @@ export function Demo() {
                   </div>
                 ))}
               </div>
-
-              <p className="demo-scenario-footer">
-                Every service exposes an open NLIP endpoint — either natively or wrapped via Endpoint Studio — while Verbind discovers capabilities, enforces user consent between hops, and audits every packet.
-              </p>
             </>
           )}
           {step === 2 && (

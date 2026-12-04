@@ -4,9 +4,9 @@ import Link from "next/link";
 const brandAssets = "/brand";
 export const partnerAssets = "/partners";
 
-export function Brand({ light = false }: { light?: boolean }) {
+export function Brand({ light = false, href = "/" }: { light?: boolean; href?: string }) {
   return (
-    <Link href="/" aria-label="Verbind home" className="brand">
+    <Link href={href} aria-label={href === "/workspace" ? "Verbind workspace" : "Verbind home"} className="brand">
       <Image
         src={`${brandAssets}/logo-lockup-${light ? "white" : "black"}.png`}
         width={1524}

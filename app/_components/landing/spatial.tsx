@@ -1,138 +1,166 @@
 "use client";
 
+import { motion } from "motion/react";
 import Image from "next/image";
-import { useRef, type CSSProperties } from "react";
-import { motion, useInView, useReducedMotion } from "motion/react";
-import FadeContent from "@/components/react-bits/fade-content";
-import { AnimatedBeam } from "@/components/ui/animated-beam";
-import { BrandImage, partnerAssets } from "../brand";
-import { LANDING_EASE, LANDING_SPRING } from "./motion";
+import type { ReactNode } from "react";
+import { partnerAssets } from "../brand";
+import { LANDING_EASE, VIEWPORT_ONCE } from "./motion";
 
-const agents = [
-  { id: "united", name: "United", format: "structured", value: "UA 857 · SFO → PVG", metric: "+145m", x: 108, y: 214, color: "#8A5A2B" },
-  { id: "bart", name: "BART", format: "location", value: "SFO → Embarcadero", metric: "31 min", x: 80, y: 428, color: "#5F3FA8" },
-  { id: "openai", name: "OpenAI", format: "text", value: "Rebook & file claim", metric: "ECMA-430", x: 108, y: 642, color: "#5F3FA8" },
-  { id: "allianz", name: "Allianz", format: "binary", value: "Claim approved", metric: "$450", x: 1052, y: 274, color: "#2C6E52" },
-  { id: "hilton", name: "Hilton", format: "structured", value: "Nightly stay held", metric: "1 night", x: 1052, y: 582, color: "#5F3FA8" },
-] as const;
+type OrbitLogo = {
+  id: string;
+  name: string;
+  src?: string;
+  svg?: ReactNode;
+};
 
-const beams = [
-  { d: "M388 273.5c134.4 0 145.6 212.5 280 212.5", port: [388, 273.5], pulse: [532.37, 386.12] },
-  { d: "M360 487.5c147.8 0 160.2-1.5 308-1.5", port: [360, 487.5], pulse: [514, 486.75] },
-  { d: "M388 701.5c134.4 0 145.6-215.5 280-215.5", port: [388, 701.5], pulse: [532.37, 587.29] },
-  { d: "M772 486c134.4 0 145.6-152.5 280-152.5", port: [1052, 333.5], pulse: [907.63, 414.32] },
-  { d: "M772 486c134.4 0 145.6 155.5 280 155.5", port: [1052, 641.5], pulse: [907.63, 559.09] },
-].map((beam) => ({ ...beam, geometry: { d: beam.d, width: 1440, height: 900 } }));
+const innerOrbit: OrbitLogo[] = [
+  { id: "united", name: "United Airlines", src: `${partnerAssets}/brand-united.webp` },
+  { id: "allianz", name: "Allianz Travel", src: `${partnerAssets}/brand-allianz.webp` },
+  { id: "hilton", name: "Hilton Hotels", src: `${partnerAssets}/brand-hilton.webp` },
+  { id: "uber", name: "Uber Business", src: `${partnerAssets}/brand-uber.svg` },
+  { id: "stripe", name: "Stripe Treasury", src: `${partnerAssets}/brand-stripe.svg` },
+  { id: "concur", name: "SAP Concur", src: `${partnerAssets}/brand-concur.svg` },
+];
+
+const outerOrbit: OrbitLogo[] = [
+  { id: "openai", name: "OpenAI", src: `${partnerAssets}/brand-openai.webp` },
+  { id: "bart", name: "BART Transit", src: `${partnerAssets}/brand-bart.webp` },
+  { id: "faa", name: "FAA Airspace", src: `${partnerAssets}/brand-faa.svg` },
+  {
+    id: "github",
+    name: "GitHub",
+    svg: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="#18181b" aria-hidden="true">
+        <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.11.79-.25.79-.55v-2.15c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.29 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.15-1.18 3.15-1.18.63 1.59.24 2.76.12 3.05.74.8 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.26 5.67.42.36.79 1.07.79 2.15v3.19c0 .31.21.67.8.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "slack",
+    name: "Slack",
+    svg: (
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#E01E5A" d="M6 15a2 2 0 1 1-2-2h2v2Zm1 0a2 2 0 1 1 4 0v5a2 2 0 1 1-4 0v-5Z" />
+        <path fill="#36C5F0" d="M9 6a2 2 0 1 1 2-2v2H9Zm0 1a2 2 0 1 1 0 4H4a2 2 0 1 1 0-4h5Z" />
+        <path fill="#2EB67D" d="M18 9a2 2 0 1 1 2 2h-2V9Zm-1 0a2 2 0 1 1-4 0V4a2 2 0 1 1 4 0v5Z" />
+        <path fill="#ECB22E" d="M15 18a2 2 0 1 1-2 2v-2h2Zm0-1a2 2 0 1 1 0-4h5a2 2 0 1 1 0 4h-5Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "linear",
+    name: "Linear",
+    svg: (
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="#18181b" aria-hidden="true">
+        <path d="M2.6 13.7 10.3 21.4A10 10 0 0 1 2.6 13.7Zm-.4-2.5 10.6 10.6c.7-.1 1.4-.3 2-.6L2.8 9.2c-.3.6-.5 1.3-.6 2Zm1.5-3.6 12.7 12.7c.5-.3 1-.7 1.4-1.1L4.8 6.2c-.4.4-.8.9-1.1 1.4ZM12 2a10 10 0 0 0-5.8 1.9l13.9 13.9A10 10 0 0 0 12 2Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    svg: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="#18181b" aria-hidden="true">
+        <path d="M14.3 4h2.8l5.4 16h-2.9l-1.1-3.5h-4.7L12.7 20H9.9L14.3 4Zm1.4 3.7-1.6 6.2h3.3l-1.7-6.2ZM7.1 4h2.8L4.5 20H1.6L7.1 4Z" />
+      </svg>
+    ),
+  },
+  {
+    id: "cloudflare",
+    name: "Cloudflare",
+    svg: (
+      <svg width="21" height="21" viewBox="0 0 24 24" fill="#F38020" aria-hidden="true">
+        <path d="M16.9 16.5H6.2a3.2 3.2 0 0 1-.4-6.38A5.2 5.2 0 0 1 15.6 8.9a3.8 3.8 0 0 1 1.3 7.6Z" />
+      </svg>
+    ),
+  },
+];
 
 export function SpatialExchange() {
-  const region = useRef<HTMLElement>(null);
-  const inView = useInView(region, { amount: 0.16 });
-  const entered = useInView(region, { once: true, amount: 0.16 });
-  const reducedMotion = useReducedMotion();
-
-  return <section ref={region} id="exchange" className="landing-exchange" aria-labelledby="exchange-title">
-    <FadeContent className="exchange-title" initialOpacity={0.64} duration={640}>
-      <h2 id="exchange-title"><span className="exchange-title-accent">One Thread</span> Across Every Boundary</h2>
-    </FadeContent>
-    <figure className="exchange-network" aria-label="Example data exchange between five agents">
-      <div className="exchange-beams" aria-hidden="true">
-        <svg viewBox="0 0 1440 900">
-          <defs>
-            <linearGradient id="exchange-in"><stop stopColor="#7E5BC2" stopOpacity=".16" /><stop offset=".65" stopColor="#7E5BC2" stopOpacity=".6" /><stop offset="1" stopColor="#6B46B6" /></linearGradient>
-            <linearGradient id="exchange-out"><stop stopColor="#6B46B6" /><stop offset=".55" stopColor="#7E5BC2" stopOpacity=".6" /><stop offset="1" stopColor="#7E5BC2" stopOpacity=".22" /></linearGradient>
-          </defs>
-          {beams.map(({ d, pulse: [cx, cy] }, index) => <g key={d}>
-            <motion.path
-              d={d}
-              stroke={index < 3 ? "url(#exchange-in)" : "url(#exchange-out)"}
-              fill="none"
-              strokeWidth="1.5"
-              initial={{ pathLength: 0, opacity: 0 }}
-              animate={entered ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
-              transition={{ duration: 0.85, delay: index < 3 ? 0.14 + index * 0.08 : 0.42 + (index - 3) * 0.08, ease: LANDING_EASE }}
-            />
-            <motion.circle
-              cx={cx}
-              cy={cy}
-              r="4"
-              fill="#7D56C6"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={entered ? { scale: 1, opacity: 1 } : { scale: 0, opacity: 0 }}
-              transition={{ duration: 0.4, delay: index < 3 ? 0.45 + index * 0.07 : 0.72 + (index - 3) * 0.07, ease: LANDING_EASE }}
-              style={{ transformOrigin: `${cx}px ${cy}px` }}
-            />
-          </g>)}
-          <motion.circle
-            cx="720"
-            cy="486"
-            r="104"
-            fill="none"
-            stroke="#7C58BE26"
-            animate={inView && !reducedMotion ? { scale: [1, 1.045, 1], opacity: [0.55, 1, 0.55] } : { scale: 1, opacity: 1 }}
-            transition={inView && !reducedMotion ? { duration: 5.5, repeat: Infinity, ease: "easeInOut" } : { duration: 0 }}
-            style={{ transformOrigin: "720px 486px" }}
-          />
-          <motion.circle
-            cx="720"
-            cy="486"
-            r="76"
-            fill="none"
-            stroke="#7C58BE42"
-            strokeDasharray="3 6"
-            animate={inView && !reducedMotion ? { rotate: 360 } : { rotate: 0 }}
-            transition={inView && !reducedMotion ? { duration: 42, repeat: Infinity, ease: "linear" } : { duration: 0 }}
-            style={{ transformOrigin: "720px 486px" }}
-          />
-        </svg>
-        {inView && !reducedMotion && beams.map(({ d, geometry }, index) => (
-          <AnimatedBeam key={d} geometry={geometry} className="exchange-beam" pathOpacity={0} pathWidth={2.2}
-            gradientStartColor="#ad85ed" gradientStopColor="#5632b1" delay={index * .3} duration={3.4} repeatDelay={1.4} />
-        ))}
-      </div>
-      <motion.div
-        className="exchange-hub"
-        initial={{ opacity: 0, scale: 0.82 }}
-        animate={entered ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.82 }}
-        transition={{ duration: 0.65, delay: 0.24, ease: LANDING_EASE }}
-        whileHover={{ scale: 1.06, transition: LANDING_SPRING }}
-      >
-        <BrandImage type="mark" />
-      </motion.div>
-      {agents.map(({ id, name, format, value, metric, x, y, color }, index) => {
-        const isSource = index < 3;
-        return <motion.article
-          key={id}
-          className="exchange-agent"
-          style={{ "--agent-x": x, "--agent-y": y } as CSSProperties}
-          initial={{ opacity: 0, x: isSource ? -18 : 18, y: 6 }}
-          animate={entered ? { opacity: 1, x: 0, y: 0 } : { opacity: 0, x: isSource ? -18 : 18, y: 6 }}
-          transition={{ duration: 0.66, delay: isSource ? 0.08 + index * 0.08 : 0.36 + (index - 3) * 0.1, ease: LANDING_EASE }}
-          whileHover={{ y: -3, scale: 1.015, transition: LANDING_SPRING }}
+  return (
+    <section id="exchange" className="lp-section lp-orbit-section" aria-labelledby="exchange-title">
+      <div className="lp-container">
+        <motion.div
+          className="lp-section-head lp-centered"
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={VIEWPORT_ONCE}
+          transition={{ duration: 0.55, ease: LANDING_EASE }}
         >
-          <header>
-            <span className="exchange-agent-identity"><span className="exchange-agent-logo">
-              <Image src={`${partnerAssets}/brand-${id}.webp`} width={20} height={20} alt="" unoptimized />
-            </span><strong>{name}</strong></span>
-            <small>{format}</small>
-          </header>
-          <div className="exchange-agent-payload"><span>{value}</span><strong style={{ color }}>{metric}</strong></div>
-        </motion.article>;
-      })}
-      <svg className="exchange-ports" viewBox="0 0 1440 900" aria-hidden="true">
-        {beams.map(({ d, port: [cx, cy] }, index) => <motion.circle
-          key={d}
-          cx={cx}
-          cy={cy}
-          r="4"
-          fill="#fff"
-          stroke="#7D56C6"
-          strokeWidth="2"
-          initial={{ scale: 0, opacity: 0 }}
-          animate={entered ? { scale: 1, opacity: 1 } : { scale: 0, opacity: 0 }}
-          transition={{ duration: 0.36, delay: index < 3 ? 0.24 + index * 0.08 : 0.56 + (index - 3) * 0.08, ease: LANDING_EASE }}
-          style={{ transformOrigin: `${cx}px ${cy}px` }}
-        />)}
-      </svg>
-    </figure>
-  </section>;
+          <h2 id="exchange-title">One thread across every boundary.</h2>
+          <p>
+            Airlines, insurers, hotels, banks, transit agencies, and internal tools stay sovereign. Each exposes an open NLIP endpoint while Verbind connects them in one session.
+          </p>
+        </motion.div>
+
+        <motion.div
+          className="lp-orbit-stage"
+          initial={{ opacity: 0, scale: 0.97 }}
+          whileInView={{ opacity: 1, scale: 1 }}
+          viewport={VIEWPORT_ONCE}
+          transition={{ duration: 0.65, ease: LANDING_EASE }}
+          aria-label="Connected vendor ecosystem"
+        >
+          <div className="lp-orbit-ring lp-orbit-ring-outer" aria-hidden="true" />
+          <div className="lp-orbit-ring lp-orbit-ring-inner" aria-hidden="true" />
+
+          <div className="lp-orbit-core" title="Verbind">
+            <Image src="/brand/logo-mark-black.png" width={30} height={35} alt="Verbind" unoptimized />
+          </div>
+
+          <div className="lp-orbit-track lp-orbit-track-inner">
+            {innerOrbit.map((logo, index) => {
+              const angle = (360 / innerOrbit.length) * index;
+              return (
+                <div
+                  key={logo.id}
+                  className="lp-orbit-arm"
+                  style={{ transform: `rotate(${angle}deg) translateY(calc(var(--inner-radius) * -1))` }}
+                >
+                  <div
+                    className="lp-orbit-counter lp-orbit-counter-inner"
+                    style={{ "--start-angle": `${-angle}deg` } as React.CSSProperties}
+                  >
+                    <div className="lp-orbit-badge" title={logo.name}>
+                      {logo.src ? (
+                        <Image src={logo.src} width={44} height={44} alt={logo.name} unoptimized />
+                      ) : (
+                        <span className="lp-orbit-svg">{logo.svg}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="lp-orbit-track lp-orbit-track-outer">
+            {outerOrbit.map((logo, index) => {
+              const angle = (360 / outerOrbit.length) * index + 22;
+              return (
+                <div
+                  key={logo.id}
+                  className="lp-orbit-arm"
+                  style={{ transform: `rotate(${angle}deg) translateY(calc(var(--outer-radius) * -1))` }}
+                >
+                  <div
+                    className="lp-orbit-counter lp-orbit-counter-outer"
+                    style={{ "--start-angle": `${-angle}deg` } as React.CSSProperties}
+                  >
+                    <div className="lp-orbit-badge" title={logo.name}>
+                      {logo.src ? (
+                        <Image src={logo.src} width={44} height={44} alt={logo.name} unoptimized />
+                      ) : (
+                        <span className="lp-orbit-svg">{logo.svg}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </motion.div>
+      </div>
+    </section>
+  );
 }

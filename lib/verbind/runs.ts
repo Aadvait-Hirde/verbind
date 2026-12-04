@@ -16,6 +16,8 @@ import { currentRelease, executeRevision } from "./studio";
 import { assertDispatchConsent } from "./transfers";
 
 type StartRun = Omit<Extract<Command, { type: "run.create" }>, "type">;
+const activeRuns = new Set<string>();
+const STALE_SENDING_MS = 120_000;
 
 export async function createRun(actor: Actor, command: StartRun) {
   let envelope = validateEnvelope(command.envelope);
@@ -77,6 +79,11 @@ async function claimRun(runId: string) {
     const [run] = await tx.select().from(runs).where(eq(runs.id, runId)).for("update");
     if (!run || !["queued", "sending", "cancelling"].includes(run.status)) return null;
     if (run.status !== "queued") {
+      if (run.status === "sending") {
+        const [attempt] = await tx.select({ startedAt: runAttempts.startedAt }).from(runAttempts).where(eq(runAttempts.runId, run.id)).limit(1);
+        const ageMs = attempt ? Date.now() - attempt.startedAt.getTime() : 0;
+        if (ageMs < STALE_SENDING_MS) return null;
+      }
       await tx.update(runs).set({ status: "delivery_unknown", error: "The worker stopped before confirming delivery.", finishedAt: new Date() }).where(eq(runs.id, run.id));
       await addEvent(tx, session.id, { type: "run.finished", title: "Delivery unknown", status: "Delivery unknown", runId });
       return null;
@@ -112,6 +119,16 @@ async function claimRun(runId: string) {
 }
 
 export async function processRun(runId: string) {
+  if (activeRuns.has(runId)) return;
+  activeRuns.add(runId);
+  try {
+    await executeRun(runId);
+  } finally {
+    activeRuns.delete(runId);
+  }
+}
+
+async function executeRun(runId: string) {
   const job = await claimRun(runId);
   if (!job) return;
   const { session, run, endpoint, proposal, connection, release } = job;

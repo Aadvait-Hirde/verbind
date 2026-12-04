@@ -160,6 +160,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
             <button
               type="button"
               className="node-error-strip nodrag"
+              title={latestRun.error ?? "Request failed"}
               onClick={() => onInspect(agent, "run")}
             >
               <AlertCircle size={13} aria-hidden="true" />
