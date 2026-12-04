@@ -30,7 +30,7 @@ function PartIcon({ format }: { format: string }) {
   }
 }
 
-function PdfPreview({ url, name, size }: { url: string; name: string; size: number }) {
+function PdfPreview({ url, name }: { url: string; name: string }) {
   const [preview, setPreview] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
@@ -41,13 +41,24 @@ function PdfPreview({ url, name, size }: { url: string; name: string; size: numb
     }).catch(() => { if (!controller.signal.aborted) setPreview("The preview is unavailable. You can open the PDF directly."); });
     return () => controller.abort();
   }, [url]);
+  const lines = preview ? preview.split(/\n+/).map((line) => line.trim()).filter(Boolean) : [];
   return (
     <article className="document-attachment" aria-label={name}>
       <header className="document-meta">
-        <span className="document-icon"><FileText size={19} aria-hidden="true" /></span>
-        <div><h3>{name}</h3><span>PDF · {Math.max(1, Math.ceil(size / 1024))} KB</span></div>
+        <h3>{toTitleCase(name.replace(/\.pdf$/i, ""))}</h3>
+        <span className="document-meta-tag mono">PDF</span>
       </header>
-      <p className="document-excerpt" aria-busy={preview === undefined}>{preview ?? "Preparing preview…"}</p>
+      <div className="document-excerpt" aria-busy={preview === undefined}>
+        {preview === undefined ? (
+          <div style={{ display: "grid", gap: 8 }}>
+            <span className="skeleton-bar" style={{ width: "68%", height: 13 }} />
+            <span className="skeleton-bar" style={{ width: "92%", height: 12 }} />
+            <span className="skeleton-bar" style={{ width: "78%", height: 12 }} />
+          </div>
+        ) : (
+          lines.map((line, index) => <p key={index}>{line}</p>)
+        )}
+      </div>
       <footer className="document-actions">
         <a href={url} className="button button-small" target="_blank" rel="noopener noreferrer">Open PDF <ArrowUpRight aria-hidden="true" /></a>
         <a href={`${url}?download`} className="button button-small button-quiet" aria-label={`Download ${name}`}><Download aria-hidden="true" /> Download</a>
@@ -60,7 +71,7 @@ export function RenderPart({ part }: { part: DisplayPart }) {
   if (part.artifact) {
     const { id, mime, name, size } = part.artifact;
     const url = artifactUrl(id);
-    if (mime === "application/pdf") return <PdfPreview key={id} url={url} name={name} size={size} />;
+    if (mime === "application/pdf") return <PdfPreview key={id} url={url} name={name} />;
     return (
       <div className="artifact-preview">
         {mime.startsWith("image/") && <picture><img className="artifact-image" src={url} alt={name} /></picture>}

@@ -3,7 +3,7 @@
 import { Download, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { Button, SearchInput, Select, StatusBadge } from "../design-system/primitives";
+import { Button, SearchInput, Select, StatusBadge, TableSkeleton } from "../design-system/primitives";
 import { useOlderRecords } from "./history";
 import { downloadFile, formatTime, type Packet } from "./model";
 import { useWorkspace } from "./state";
@@ -11,7 +11,7 @@ import { Code, CopyButton, Empty, Modal } from "./ui";
 
 export function WireInspector() {
   const router = useRouter();
-  const { session, capturePaused, toggleCapture } = useWorkspace();
+  const { session, capturePaused, toggleCapture, loading } = useWorkspace();
   const runId = useSearchParams().get("run");
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState("");
@@ -116,7 +116,9 @@ export function WireInspector() {
         </div>
       )}
 
-      {packets.length ? (
+      {loading ? (
+        <TableSkeleton rows={6} />
+      ) : packets.length ? (
         <div className="table-wrap wire-table">
           <table className="workspace-table">
             <thead><tr><th>Time</th><th>Dir</th><th>Route</th><th>Transport</th><th>Latency</th><th>Size</th><th>Schema</th></tr></thead>

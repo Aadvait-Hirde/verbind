@@ -4,13 +4,13 @@ import { ArrowRight, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, IconButton, SearchInput, StatusBadge } from "../design-system/primitives";
+import { Button, ConfirmDialog, IconButton, SearchInput, StatusBadge, TableSkeleton } from "../design-system/primitives";
 import { formatTime } from "./model";
 import { useWorkspace } from "./state";
 import { AgentIcon, Empty } from "./ui";
 
 export function Sessions() {
-  const { workspace, session, createSession, selectSession, command } = useWorkspace();
+  const { workspace, session, createSession, selectSession, command, loading } = useWorkspace();
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"overview" | "audit">("overview");
   const [renaming, setRenaming] = useState(false);
@@ -73,6 +73,9 @@ export function Sessions() {
         </Button>
       </div>
 
+      {loading ? (
+        <TableSkeleton rows={4} />
+      ) : (
       <div className="session-grid">
         <div>
           <SearchInput label="Search sessions" placeholder="Search sessions" value={query} onChange={setQuery} />
@@ -218,6 +221,7 @@ export function Sessions() {
           </section>
         )}
       </div>
+      )}
 
       {confirm && (
         <ConfirmDialog

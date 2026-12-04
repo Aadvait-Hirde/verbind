@@ -53,7 +53,7 @@ export async function waitForRun(sessionId: string, runId: string, signal?: Abor
     if (run && ["failed", "cancelled", "delivery_unknown"].includes(run.status)) {
       throw new Error(run.error ?? `Request ${run.status.replaceAll("_", " ")}.`);
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, 650));
+    await new Promise<void>((resolve) => setTimeout(resolve, 220));
   }
   throw new Error("The request is still pending. You can follow it in Activity.");
 }

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
 import {
-  agentEndpoints, canvasEdges, capabilitySnapshots, deploymentReleases,
+  agentEndpoints, canvasEdges, canvasNodes, capabilitySnapshots, deploymentReleases,
   studioProjects, studioRevisions, workSessions, workspaces, type StudioConfig,
 } from "../../db/workspace";
 import { plainText, type Agent, type Deployment, type Format } from "./contracts";
@@ -173,18 +173,25 @@ export async function startDemo(actor: Actor, commandId: string) {
       formats: ["text", "structured"],
     });
 
-    // Place all 9 nodes in a crisp 3x3 left-to-right spatial workflow layout
-    await connectEndpoint(tx, session.id, united, { x: 40, y: 30 });
-    await connectEndpoint(tx, session.id, faa, { x: 40, y: 310 });
-    if (bart) await connectEndpoint(tx, session.id, bart, { x: 40, y: 590 });
+    // Place all 9 nodes in a spacious, pre-arranged 3x3 left-to-right spatial workflow layout
+    const layoutNodes: [typeof united, { x: number; y: number }][] = [
+      [united, { x: 40, y: 40 }],
+      [faa, { x: 40, y: 390 }],
+      ...(bart ? [[bart, { x: 40, y: 740 }] as [typeof united, { x: number; y: number }]] : []),
+      [allianz, { x: 460, y: 40 }],
+      [hilton, { x: 460, y: 390 }],
+      [uber, { x: 460, y: 740 }],
+      [stripe, { x: 880, y: 40 }],
+      [concur, { x: 880, y: 390 }],
+      [concierge, { x: 880, y: 740 }],
+    ];
 
-    await connectEndpoint(tx, session.id, allianz, { x: 440, y: 30 });
-    await connectEndpoint(tx, session.id, hilton, { x: 440, y: 310 });
-    await connectEndpoint(tx, session.id, uber, { x: 440, y: 590 });
-
-    await connectEndpoint(tx, session.id, stripe, { x: 840, y: 30 });
-    await connectEndpoint(tx, session.id, concur, { x: 840, y: 310 });
-    await connectEndpoint(tx, session.id, concierge, { x: 840, y: 590 });
+    for (const [node, pos] of layoutNodes) {
+      await connectEndpoint(tx, session.id, node, pos);
+      await tx.insert(canvasNodes).values({ sessionId: session.id, endpointId: node.id, x: pos.x, y: pos.y })
+        .onConflictDoUpdate({ target: [canvasNodes.sessionId, canvasNodes.endpointId], set: { x: pos.x, y: pos.y } });
+    }
+    await tx.update(workSessions).set({ viewport: null }).where(eq(workSessions.id, session.id));
 
     // Pre-wire realistic typed NLIP data routes across all 9 vendors
     const routePairs: [string, string, Format][] = [
@@ -221,14 +228,7 @@ export async function startDemo(actor: Actor, commandId: string) {
     };
   });
 
-  // Trigger initial live NLIP exchanges so the canvas opens rich with live vendor data
-  const runId = await createRun(actor, {
-    sessionId: state.sessionId,
-    endpointId: state.receiptId,
-    commandId,
-    envelope: plainText("Return the flight delay receipt for UA 837 (SFO to NRT)."),
-  });
-
+  // Enqueue initial live NLIP exchanges in parallel so launch stays sub-second
   const secondaryRuns: [string | undefined, string, string][] = [
     [state.faaId, "a1", "Check active SFO ground delay program and Terminal G coordinates."],
     [state.transitId, "b2", "Find the fastest BART Express route from SFO International to Powell Street."],
@@ -237,15 +237,24 @@ export async function startDemo(actor: Actor, commandId: string) {
     [state.conciergeId, "e5", "Summarize the SFO to Tokyo disruption recovery options and next steps."],
   ];
 
-  for (const [endpointId, suffix, prompt] of secondaryRuns) {
-    if (!endpointId) continue;
-    await createRun(actor, {
+  const [runId] = await Promise.all([
+    createRun(actor, {
       sessionId: state.sessionId,
-      endpointId,
-      commandId: deriveCommandId(commandId, suffix),
-      envelope: plainText(prompt),
-    }).catch(() => {});
-  }
+      endpointId: state.receiptId,
+      commandId,
+      envelope: plainText("Return the flight delay receipt for UA 837 (SFO to NRT)."),
+    }),
+    ...secondaryRuns
+      .filter((entry): entry is [string, string, string] => Boolean(entry[0]))
+      .map(([endpointId, suffix, prompt]) =>
+        createRun(actor, {
+          sessionId: state.sessionId,
+          endpointId,
+          commandId: deriveCommandId(commandId, suffix),
+          envelope: plainText(prompt),
+        }).catch(() => undefined),
+      ),
+  ]);
 
   return { sessionId: state.sessionId, runId, demo: { receiptId: state.receiptId, destinationId: state.destinationId } };
 }

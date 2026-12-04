@@ -4,7 +4,7 @@ import { ArrowUpRight, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from "lucide-
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, Field, FormatTag, IconButton, SearchInput, Select } from "../design-system/primitives";
+import { Button, ConfirmDialog, Field, FormatTag, IconButton, SearchInput, Select, TableSkeleton } from "../design-system/primitives";
 import { type Agent, type Format } from "./model";
 import { useWorkspace } from "./state";
 import { AgentIcon, CopyButton, Empty, Modal } from "./ui";
@@ -13,7 +13,7 @@ const allShareableFormats: Format[] = ["text", "structured", "binary", "location
 
 export function Directory() {
   const router = useRouter();
-  const { workspace, session, addAgent, command, setConnectOpen } = useWorkspace();
+  const { workspace, session, addAgent, command, setConnectOpen, loading } = useWorkspace();
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("");
   const [transport, setTransport] = useState("");
@@ -104,7 +104,9 @@ export function Directory() {
               ]}
             />
           </div>
-          {filtered.length ? (
+          {loading ? (
+            <TableSkeleton rows={6} />
+          ) : filtered.length ? (
             <div className="table-wrap directory-table">
               <table className="workspace-table">
                 <thead><tr><th>Agent</th><th>Transport</th><th>Source</th><th><span className="sr-only">Details</span></th></tr></thead>

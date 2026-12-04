@@ -5,20 +5,48 @@ import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def make_pdf(title, lines):
-    escaped_title = title.replace("(", "[").replace(")", "]")
-    commands = [f"BT /F1 16 Tf 54 736 Td ({escaped_title}) Tj /F1 11 Tf"]
-    for idx, line in enumerate(lines):
-        escaped = line.replace("(", "[").replace(")", "]")
-        dy = -30 if idx == 0 else -19
-        commands.append(f"0 {dy} Td ({escaped}) Tj")
-    commands.append("ET")
-    content = " ".join(commands).encode()
+def _pdf_escape(text):
+    return text.replace("\\", "\\\\").replace("(", "[").replace(")", "]")
+
+
+def make_pdf(vendor, title, subtitle, rows, footer_note):
+    cmds = [
+        # Subtle top header band
+        "0.96 0.96 0.98 rg 0 712 612 80 re f",
+        "0.88 0.88 0.91 RG 0.75 w 0 712 m 612 712 l S",
+        # Vendor kicker + document title
+        f"0.40 0.40 0.45 rg BT /F2 9 Tf 52 764 Td ({_pdf_escape(vendor.upper())}) Tj ET",
+        f"0.09 0.09 0.11 rg BT /F2 18 Tf 52 740 Td ({_pdf_escape(title)}) Tj ET",
+        f"0.40 0.40 0.45 rg BT /F1 10 Tf 52 722 Td ({_pdf_escape(subtitle)}) Tj ET",
+        # Section heading
+        "0.09 0.09 0.11 rg BT /F2 11 Tf 52 678 Td (VERIFIED DETERMINATION SUMMARY) Tj ET",
+        "0.88 0.88 0.91 RG 0.75 w 52 668 m 560 668 l S",
+    ]
+
+    y = 642
+    for label, value in rows:
+        cmds.append(f"0.42 0.42 0.48 rg BT /F1 10 Tf 52 {y} Td ({_pdf_escape(label)}) Tj ET")
+        cmds.append(f"0.09 0.09 0.11 rg BT /F2 10.5 Tf 230 {y} Td ({_pdf_escape(value)}) Tj ET")
+        cmds.append(f"0.93 0.93 0.95 RG 0.5 w 52 {y - 10} m 560 {y - 10} l S")
+        y -= 30
+
+    # Verification callout box
+    box_y = y - 54
+    cmds.append(f"0.95 0.98 0.96 rg 52 {box_y} 508 46 re f")
+    cmds.append(f"0.78 0.89 0.82 RG 0.75 w 52 {box_y} 508 46 re S")
+    cmds.append(f"0.12 0.44 0.26 rg BT /F2 10 Tf 66 {box_y + 26} Td (PROTOCOL VERIFICATION · ECMA-430 NLIP) Tj ET")
+    cmds.append(f"0.22 0.34 0.28 rg BT /F1 9.5 Tf 66 {box_y + 11} Td ({_pdf_escape(footer_note)}) Tj ET")
+
+    # Footer
+    cmds.append("0.55 0.55 0.60 rg BT /F1 8.5 Tf 52 46 Td (Generated via Verbind NLIP Agent Exchange · Auditable Consent Record Attached) Tj ET")
+
+    content = "\n".join(cmds).encode()
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
         f"<< /Length {len(content)} >>\nstream\n".encode() + content + b"\nendstream",
     ]
     result = bytearray(b"%PDF-1.4\n")
@@ -29,7 +57,7 @@ def make_pdf(title, lines):
     start = len(result)
     table = "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
     result.extend(
-        f"xref\n0 6\n0000000000 65535 f \n{table}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+        f"xref\n0 7\n0000000000 65535 f \n{table}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
     )
     return base64.b64encode(result).decode()
 
@@ -97,14 +125,18 @@ class Handler(BaseHTTPRequestHandler):
                 status = "approved" if delay >= 120 else "denied"
                 amount = 450 if (status == "approved" and delay >= 150) else (150 if status == "approved" else 0)
                 pdf = make_pdf(
-                    "Allianz Travel - Claim Adjudication",
+                    "Allianz Travel Insurance",
+                    "Trip Delay Claim Determination",
+                    f"Claim Reference CLM-83704 · Flight {flight} (SFO -> NRT)",
                     [
-                        f"Policyholder Flight: {flight} (SFO -> NRT)",
-                        f"Verified Delay Duration: {delay} minutes",
-                        f"Decision: {status.upper()}",
-                        f"Approved Reimbursement: ${amount}.00 USD",
-                        "Settlement Channel: Instant Virtual Card (Stripe Treasury)",
+                        ("Traveler", "Maya Chen · Executive International Policy"),
+                        ("Carrier & Flight", f"United Airlines {flight} (PNR K8M4Q2)"),
+                        ("Verified Delay", f"{delay} minutes (Threshold: 120 minutes)"),
+                        ("Adjudication Status", status.upper()),
+                        ("Approved Payout", f"${amount}.00 USD"),
+                        ("Disbursement Rail", "Stripe Treasury Instant Virtual Visa (Apple Pay)"),
                     ],
+                    f"Signed receipt verified from United Airlines NLIP endpoint. ${amount}.00 USD authorized for immediate settlement.",
                 )
                 return self.send_json(200, {
                     "decision": {
@@ -151,14 +183,18 @@ class Handler(BaseHTTPRequestHandler):
 
             if self.path == "/hilton/nlip":
                 pdf = make_pdf(
-                    "Hilton San Francisco Union Square",
+                    "Hilton Hotels & Resorts",
+                    "Distressed Traveler Suite Hold",
+                    "Confirmation HLT-994218 · Hilton San Francisco Union Square",
                     [
-                        "Confirmation Code: HLT-994218",
-                        "Room Type: Executive King Suite (Distressed Traveler Hold)",
-                        "Rate: $289.00 / night (All taxes included)",
-                        "Check-In: Today 3:00 PM | Late Checkout: 2:00 PM",
-                        "Cancellation: Waived under airline IROPS voucher",
+                        ("Guest Name", "Maya Chen (Honors Diamond)"),
+                        ("Property", "Hilton SF Union Square · 333 O'Farrell St"),
+                        ("Room Category", "Executive King Suite (1 Night IROPS Hold)"),
+                        ("Nightly Rate", "$289.00 USD (Taxes & fees included)"),
+                        ("Check-In / Checkout", "Today 3:00 PM / Tomorrow 2:00 PM Late Checkout"),
+                        ("Cancellation Policy", "Fee waived under United UA 837 disruption voucher"),
                     ],
+                    "Reservation held without prepayment pending traveler arrival or flight rebooking.",
                 )
                 return self.send_json(200, {
                     "MessageType": "response",
@@ -228,14 +264,18 @@ class Handler(BaseHTTPRequestHandler):
 
             if self.path == "/concur/nlip":
                 pdf = make_pdf(
-                    "SAP Concur - Expense Reconciliation",
+                    "SAP Concur Travel & Expense",
+                    "Corporate Disruption Audit Summary",
+                    "Expense Report EXP-2026-4418 · Policy Tier: Global Executive",
                     [
-                        "Expense Report: EXP-2026-4418",
-                        "Hilton SF Union Square (1 night): $289.00",
-                        "Uber Business Airport Transfer: $64.20",
-                        "Allianz Insurance Credit Applied: -$450.00",
-                        "Audit Result: COMPLIANT ($0.00 Out-Of-Pocket)",
+                        ("Lodging (Hilton SF)", "$289.00 USD (Within $325 SFO cap)"),
+                        ("Ground (Uber Business)", "$64.20 USD (Airport transfer approved)"),
+                        ("Gross Disruption Spend", "$353.20 USD"),
+                        ("Allianz Claim Offset", "-$450.00 USD (Settled via Stripe Treasury)"),
+                        ("Net Employee Cost", "$0.00 USD"),
+                        ("Compliance Result", "AUTO-APPROVED · ZERO EXCEPTIONS"),
                     ],
+                    "All supporting NLIP binary PDF receipts matched and archived for corporate audit.",
                 )
                 return self.send_json(200, {
                     "MessageType": "response",

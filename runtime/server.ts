@@ -166,13 +166,13 @@ server.on("upgrade", (request, socket, head) => {
 async function main() {
   await checkNlipSdk();
   const boss = await queue();
-  await boss.work<{ runId: string }>(queueName, { localConcurrency: 2, batchSize: 8, pollingIntervalSeconds: 0.5 }, async (jobs) => {
+  await boss.work<{ runId: string }>(queueName, { localConcurrency: 6, batchSize: 8, pollingIntervalSeconds: 0.15 }, async (jobs) => {
     await Promise.all(jobs.map((job) => processRun(job.data.runId)));
   });
-  await boss.work<{ runId: string }>(gatewayQueue, { localConcurrency: 1, batchSize: 4, pollingIntervalSeconds: 0.5 }, async (jobs) => {
+  await boss.work<{ runId: string }>(gatewayQueue, { localConcurrency: 4, batchSize: 6, pollingIntervalSeconds: 0.15 }, async (jobs) => {
     await Promise.all(jobs.map((job) => processRun(job.data.runId)));
   });
-  await boss.work<{ runId: string }>(modelQueue, { localConcurrency: 2, pollingIntervalSeconds: 0.5 }, async (jobs) => {
+  await boss.work<{ runId: string }>(modelQueue, { localConcurrency: 2, pollingIntervalSeconds: 0.25 }, async (jobs) => {
     for (const job of jobs) await processRun(job.data.runId);
   });
   if (process.env.VERBIND_ENABLE_FIXTURES === "1") startAmqpFixture();

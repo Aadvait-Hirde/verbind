@@ -194,7 +194,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
           )}
         </div>
 
-        <div className="flow-ports">
+        <div className="flow-ports-tray">
           {shareableFormats.map((format) => {
             const isTargetCompatible = Boolean(
               connecting && connecting.nodeId !== agent.id && connecting.handleType === "source" && connecting.handleId === format,
@@ -218,7 +218,7 @@ export const AgentNode = memo(function AgentNode({ data, selected }: NodeProps<F
                   title={`Receive ${format}`}
                   className={isTargetCompatible ? "handle-compatible" : isTargetDimmed ? "handle-dimmed" : undefined}
                 />
-                <span>{format}</span>
+                <span className="flow-port-label">{toTitleCase(format)}</span>
                 <Handle
                   id={format}
                   position={Position.Right}

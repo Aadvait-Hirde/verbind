@@ -8,7 +8,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, IconButton, SearchInput, Select, StatusBadge } from "../design-system/primitives";
+import { Button, CanvasSkeleton, ConfirmDialog, IconButton, SearchInput, Select, Skeleton, StatusBadge, TableSkeleton } from "../design-system/primitives";
 import { RenderPart, ResultViewer } from "./artifacts";
 import { AgentCanvas, type CanvasAction } from "./canvas";
 import { useOlderRecords } from "./history";
@@ -202,7 +202,7 @@ function SessionSwitcher({
 }
 
 export function Workbench({ activity = false }: { activity?: boolean }) {
-  const { session, createSession, command, setConnectOpen, workspace } = useWorkspace();
+  const { session, createSession, command, setConnectOpen, workspace, loading } = useWorkspace();
   const [overlay, setOverlay] = useState<CanvasAction | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
@@ -275,7 +275,9 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
   return (
     <>
       <div className="page-heading">
-        {renaming ? (
+        {loading ? (
+          <Skeleton width={240} height={34} />
+        ) : renaming ? (
           <form className="inline-rename-form" onSubmit={(event) => void saveRename(event)}>
             <input
               autoFocus
@@ -385,7 +387,9 @@ export function Workbench({ activity = false }: { activity?: boolean }) {
 
       <WorkbenchTabs current={activity ? "activity" : "canvas"} />
 
-      {activity ? (
+      {loading ? (
+        activity ? <TableSkeleton rows={6} /> : <CanvasSkeleton />
+      ) : activity ? (
         <ActivityTable />
       ) : session.ended ? (
         <Empty title="Session Ended">{restart}</Empty>
@@ -445,18 +449,35 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
   const [destination, setDestination] = useState(initial?.destinationId ?? targets[0]?.id ?? "");
   const [fields, setFields] = useState<string[]>([]);
   const [proposal, setProposal] = useState<Proposal | undefined>(initial);
-  const [preparing, setPreparing] = useState(!initial && Boolean(result && targets[0]));
+  const [syncing, setSyncing] = useState(!initial && Boolean(result && targets[0]));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const requestSeq = useRef(0);
   const target = targets.find(({ id }) => id === destination);
 
   const keys = part?.Format === "structured" && part.Content && typeof part.Content === "object" && !Array.isArray(part.Content)
     ? Object.keys(part.Content).filter((key) => /^[\w-]+$/.test(key) && !["__proto__", "constructor", "prototype"].includes(key))
     : [];
 
+  // Instantaneous optimistic preview — zero delay or box height jumping when toggling fields.
+  const optimisticContent = (() => {
+    if (initial) return initial.payload.Content;
+    if (!part) return proposal?.payload.Content;
+    if (fields.length > 0 && part.Format === "structured" && part.Content && typeof part.Content === "object" && !Array.isArray(part.Content)) {
+      const record = part.Content as Record<string, unknown>;
+      const picked: Record<string, unknown> = {};
+      for (const key of fields) {
+        if (Object.hasOwn(record, key)) picked[key] = record[key];
+      }
+      return picked;
+    }
+    return part.Content;
+  })();
+
   const prepareProposal = useCallback(async (destId: string, selectedFields: string[]) => {
     if (!result || !destId) return;
-    setPreparing(true);
+    const seq = ++requestSeq.current;
+    setSyncing(true);
     setError("");
     try {
       const response = await command({
@@ -466,25 +487,23 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
         position,
         destinationId: destId,
         ...(selectedFields.length ? { fields: selectedFields.map((field) => `$.${field}`) } : {}),
-      }, { quiet: true });
-      setProposal(response.proposal);
+      }, { quiet: true, skipRefresh: true });
+      if (seq === requestSeq.current) setProposal(response.proposal);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "The transfer could not be prepared.");
+      if (seq === requestSeq.current) {
+        setError(problem instanceof Error ? problem.message : "The transfer could not be prepared.");
+      }
     } finally {
-      setPreparing(false);
+      if (seq === requestSeq.current) setSyncing(false);
     }
   }, [command, position, result, session.id]);
 
   useEffect(() => {
     if (initial || !result || !destination) return;
-    let active = true;
     const timer = window.setTimeout(() => {
-      if (active) void prepareProposal(destination, fields);
-    }, 60);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
+      void prepareProposal(destination, fields);
+    }, 90);
+    return () => window.clearTimeout(timer);
   }, [initial, result, destination, fields, prepareProposal]);
 
   async function decide(decision: "once" | "session" | "deny" | "grant") {
@@ -507,6 +526,9 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
       setPending(false);
     }
   }
+
+  const displayLabel = proposal?.payload.Label ?? part?.Label ?? `NLIP · ${(part?.Format ?? proposal?.payload.Format ?? "json").toUpperCase()}`;
+  const proposalPending = !proposal || proposal.status === "pending";
 
   return (
     <Modal
@@ -538,7 +560,6 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
             options={targets.map((agent) => ({ value: agent.id, label: agent.name }))}
             onChange={(next) => {
               setDestination(next);
-              setProposal(undefined);
             }}
           />
         </div>
@@ -570,23 +591,19 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
         </div>
       )}
 
-      {preparing && !proposal ? (
-        <div className="transfer-payload">
-          <span className="muted"><Loader2 size={14} className="node-spinner" /> Preparing signed payload preview…</span>
-        </div>
-      ) : proposal ? (
+      {target || initial ? (
         <>
-          <div className="transfer-payload-wrap">
-            <Code value={proposal.payload.Content} label={proposal.payload.Label ?? `NLIP · ${proposal.payload.Format}`} />
+          <div className="transfer-payload-wrap transfer-payload-stable">
+            <Code value={optimisticContent} label={displayLabel} />
           </div>
           {part?.artifact && <RenderPart part={part} />}
-          {proposal.status === "pending" ? (
+          {proposalPending ? (
             <div className="dialog-actions split-actions">
-              <Button disabled={pending || preparing} onClick={() => void decide("deny")}>Deny</Button>
+              <Button disabled={pending || syncing || !proposal} onClick={() => void decide("deny")}>Deny</Button>
               <div>
-                <Button className="consent-session" disabled={pending || preparing} onClick={() => void decide("session")}>Allow For Session</Button>
-                <Button kind="primary" disabled={pending || preparing} onClick={() => void decide(proposal.covered ? "grant" : "once")}>
-                  {proposal.covered ? "Send With Grant" : "Allow Once"}
+                <Button className="consent-session" disabled={pending || syncing || !proposal} onClick={() => void decide("session")}>Allow For Session</Button>
+                <Button kind="primary" disabled={pending || syncing || !proposal} onClick={() => void decide(proposal?.covered ? "grant" : "once")}>
+                  {pending ? <><Loader2 size={14} className="node-spinner" /> Sending…</> : proposal?.covered ? "Send With Grant" : "Allow Once"}
                 </Button>
               </div>
             </div>
@@ -594,9 +611,9 @@ function Transfer({ initial, result, position = 0, close }: { initial?: Proposal
             <p className="muted">This transfer is {proposal.status}. Request a fresh result for another transfer.</p>
           )}
         </>
-      ) : !target ? (
+      ) : (
         <p className="muted">No other connected agent in this session accepts {part?.Format ?? "this"} format.</p>
-      ) : null}
+      )}
 
       {error && (
         <div className="row-between">

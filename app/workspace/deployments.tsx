@@ -5,14 +5,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button, ConfirmDialog, SearchInput, Select, StatusBadge } from "../design-system/primitives";
+import { Button, ConfirmDialog, SearchInput, Select, StatusBadge, TableSkeleton } from "../design-system/primitives";
 import { type Deployment } from "./model";
 import { useWorkspace } from "./state";
 import { Studio } from "./studio";
 import { Code, CopyButton, Empty } from "./ui";
 
 export function Deployments() {
-  const { workspace, command, addAgent } = useWorkspace();
+  const { workspace, command, addAgent, loading } = useWorkspace();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -214,7 +214,9 @@ export function Deployments() {
           ]}
         />
       </div>
-      {entries.length ? (
+      {loading ? (
+        <TableSkeleton rows={4} />
+      ) : entries.length ? (
         <div className="table-wrap">
           <table className="workspace-table">
             <thead><tr><th>Endpoint</th><th>Type</th><th>Status</th><th>Last updated</th></tr></thead>

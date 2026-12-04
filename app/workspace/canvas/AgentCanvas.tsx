@@ -1058,13 +1058,15 @@ export function AgentCanvas({ session, action }: { session: WorkspaceSession; ac
       {showList && (
         <div className="agent-list">
           {graph.map(({ id, data }) => (
-            <article key={id} className="agent-card">
+            <article key={id} className="agent-card agent-list-card">
               <div className="agent-card-head"><AgentIcon name={data.agent.name} size={18} /><h2>{data.agent.name}</h2></div>
-              {data.result ? <ResultSummaryCompact result={data.result} /> : <p className="muted">{data.agent.description}</p>}
+              <div className="agent-list-card-body">
+                {data.result ? <ResultSummaryCompact result={data.result} /> : <p className="muted node-desc">{data.agent.description}</p>}
+              </div>
               <div className="card-actions">
                 <Button size="small" onClick={() => openInspector(data.agent, "config")}>Configure</Button>
                 <Button size="small" onClick={() => openInspector(data.agent, "run")}>Send</Button>
-                {data.result && <Button size="small" onClick={() => action({ type: "result", result: data.result! })}>View result</Button>}
+                {data.result && <Button size="small" onClick={() => action({ type: "result", result: data.result! })}>View Result</Button>}
               </div>
             </article>
           ))}

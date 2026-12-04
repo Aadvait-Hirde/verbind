@@ -251,6 +251,87 @@ export function WorkspaceMark({ logoUrl }: { logoUrl?: string }) {
   </span>;
 }
 
+export function Skeleton({
+  width,
+  height = 14,
+  radius = "var(--radius-control)",
+  className = "",
+}: {
+  width?: number | string;
+  height?: number | string;
+  radius?: number | string;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`skeleton-bar ${className}`.trim()}
+      style={{ width, height, borderRadius: radius }}
+    />
+  );
+}
+
+export function CanvasSkeleton() {
+  return (
+    <div className="skeleton-stage" aria-busy="true" aria-label="Loading workspace">
+      <div className="skeleton-toolbar">
+        <div className="row-between">
+          <Skeleton width={128} height={30} />
+          <div className="row-between">
+            <Skeleton width={88} height={30} />
+            <Skeleton width={96} height={30} />
+          </div>
+        </div>
+      </div>
+      <div className="skeleton-canvas-grid">
+        {[0, 1, 2, 3, 4, 5].map((idx) => (
+          <div key={idx} className="skeleton-node-card">
+            <div className="row-between">
+              <div className="row-between">
+                <Skeleton width={24} height={24} radius={6} />
+                <Skeleton width={120} height={15} />
+              </div>
+              <Skeleton width={8} height={8} radius="50%" />
+            </div>
+            <Skeleton width="92%" height={12} />
+            <Skeleton width="68%" height={12} />
+            <div className="skeleton-ports-box">
+              <Skeleton width="100%" height={28} />
+              <Skeleton width="100%" height={28} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function TableSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="skeleton-table-wrap" aria-busy="true" aria-label="Loading records">
+      <div className="skeleton-table-head">
+        <Skeleton width={110} height={12} />
+        <Skeleton width={80} height={12} />
+        <Skeleton width={80} height={12} />
+        <Skeleton width={70} height={12} />
+      </div>
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="skeleton-table-row">
+          <div className="row-between" style={{ gap: 10 }}>
+            <Skeleton width={24} height={24} radius={6} />
+            <div style={{ display: "grid", gap: 6, flex: 1 }}>
+              <Skeleton width={150} height={13} />
+              <Skeleton width={220} height={11} />
+            </div>
+          </div>
+          <Skeleton width={64} height={13} />
+          <Skeleton width={72} height={22} radius={5} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export type SelectOption = {
   value: string;
   label: string;
