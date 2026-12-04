@@ -1,7 +1,9 @@
 .landing {
   container-type: inline-size;
-  --artboard: calc(100cqw / 1440);
-  --gutter: calc(80 * var(--artboard));
+  --landing-scale: 0.90;
+  --artboard: calc(100cqw * var(--landing-scale) / 1440);
+  --stage-inset: calc((100cqw - 1440 * var(--artboard)) / 2);
+  --gutter: calc(var(--stage-inset) + 80 * var(--artboard));
   background: var(--paper);
   color: #17141c;
 }
@@ -9,7 +11,7 @@
 .hero {
   position: relative;
   isolation: isolate;
-  aspect-ratio: 1440 / 900;
+  height: calc(900 * var(--artboard));
   overflow: clip;
   color: white;
   background: #0e0a17 url("/marketing/hero-silk.webp") center / cover;
@@ -36,15 +38,20 @@
   align-items: center;
   gap: calc(40 * var(--artboard));
   color: #ffffffb3;
-  font-size: max(12px, calc(14 * var(--artboard)));
+  font-size: max(11px, calc(14 * var(--artboard)));
   letter-spacing: -.12px;
 }
 .desktop-nav a { text-decoration: none; white-space: nowrap; }
 .desktop-nav a:hover, .footer-grid a:hover { color: white; }
-.landing-nav .desktop-sign-in {
-  min-height: max(38px, calc(48 * var(--artboard)));
-  padding-inline: calc(18 * var(--artboard));
-  font-size: max(12px, calc(14 * var(--artboard)));
+.desktop-auth {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--artboard));
+}
+.landing-nav .desktop-auth .button {
+  min-height: max(28px, calc(35 * var(--artboard)));
+  padding: 0 calc(16 * var(--artboard));
+  font-size: max(11px, calc(13.5 * var(--artboard)));
 }
 .hero-copy {
   position: absolute;
@@ -71,21 +78,22 @@
   margin-top: calc(52 * var(--artboard));
 }
 .hero-actions .button {
-  min-height: max(40px, calc(54 * var(--artboard)));
+  min-height: max(34px, calc(54 * var(--artboard)));
   padding-inline: calc(28 * var(--artboard));
   gap: calc(10 * var(--artboard));
-  font-size: max(12px, calc(15 * var(--artboard)));
+  font-size: max(11px, calc(15 * var(--artboard)));
   letter-spacing: -.15px;
 }
 .hero-actions .button svg { width: calc(16 * var(--artboard)); height: auto; }
-.hero-actions .button-white { color: #130f1d; box-shadow: 0 14px 36px #09041455; }
-.hero-actions .button-inverse { background: #ffffff12; color: #f5f1ff; border-color: #ffffff38; backdrop-filter: blur(18px); }
-.hero-actions .button-inverse:hover { background: #ffffff24; }
+.hero .button-white { color: #130f1d; }
+.hero-actions .button-white { box-shadow: 0 12px 31px #09041455; }
+.hero .button-inverse { background: #ffffff12; color: #f5f1ff; border-color: #ffffff38; backdrop-filter: blur(18px); }
+.hero .button-inverse:hover { background: #ffffff24; }
 
 .hero-artifact-stage {
   position: absolute;
   top: calc(122 * var(--artboard));
-  left: calc(646 * var(--artboard));
+  left: calc(var(--stage-inset) + 646 * var(--artboard));
   width: calc(754 * var(--artboard));
   aspect-ratio: 754 / 706;
   container-type: inline-size;
@@ -209,18 +217,20 @@
   .hero {
     display: flex;
     flex-direction: column;
-    min-height: 100svh;
-    aspect-ratio: auto;
-    padding: 18px var(--gutter) 34px;
+    height: auto;
+    min-height: 85svh;
+    padding: 15px var(--gutter) 29px;
     background-position: 55% center;
   }
   .landing-nav { position: relative; inset: auto; }
-  .landing-nav .brand { width: 116px; }
-  .landing-nav .desktop-sign-in, .desktop-nav { display: none; }
-  .hero-copy { position: static; width: 100%; margin-top: clamp(56px, 10svh, 94px); }
-  .hero h1 { gap: 4px; font-size: clamp(34px, 10.7vw, 64px); letter-spacing: -.052em; }
-  .hero-actions { margin-top: 28px; gap: 8px; }
-  .hero-actions .button { min-height: 44px; padding-inline: clamp(10px, 3.2vw, 21px); font-size: clamp(11px, 3.2vw, 15px); }
-  .hero-actions .button svg { width: 14px; }
-  .hero-artifact-stage { position: relative; inset: auto; align-self: center; width: min(100%, 600px); margin-top: 26px; }
+  .landing-nav .brand { width: 99px; }
+  .landing-nav .public-menu .icon-button { width: 36px; min-height: 36px; }
+  .landing-nav .public-menu .icon-button svg { width: 16px; height: 16px; }
+  .landing-nav .desktop-auth, .desktop-nav { display: none; }
+  .hero-copy { position: static; width: 100%; margin-top: clamp(48px, 8.5svh, 80px); }
+  .hero h1 { gap: 3px; font-size: clamp(29px, 9.1vw, 54px); letter-spacing: -.052em; }
+  .hero-actions { margin-top: 24px; gap: 7px; }
+  .hero-actions .button { min-height: 37px; padding-inline: clamp(9px, 2.7vw, 18px); font-size: clamp(10px, 2.7vw, 13px); }
+  .hero-actions .button svg { width: 12px; }
+  .hero-artifact-stage { position: relative; inset: auto; align-self: center; width: min(100%, 510px); margin-top: 22px; }
 }

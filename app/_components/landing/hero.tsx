@@ -106,7 +106,10 @@ export function LandingHero() {
         <a href="#protocol">Protocol</a>
         <a href="#docs">Docs</a>
       </nav>
-      <Link className="button button-white desktop-sign-in" href="/sign-in">Sign in</Link>
+      <div className="desktop-auth">
+        <Link className="button button-inverse" href="/sign-in">Sign in</Link>
+        <Link className="button button-white" href="/sign-in">Sign up</Link>
+      </div>
       <PublicMenu dark />
     </header>
     <div className="hero-copy">
